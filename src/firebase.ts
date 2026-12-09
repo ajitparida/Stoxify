@@ -37,7 +37,17 @@ import type {
   MfHoldingSource,
   MfOptionType,
   MfPlanType,
+  MfBasketRebalanceMode,
+  MfBasketTemplateId,
+  MfMarketRegime,
   MutualFundHoldingRecord,
+  ObJournalEntryRecord,
+  ObJournalSetupType,
+  ObSetupStatus,
+  ObTimeframe,
+  SavedObSetupRecord,
+  SavedSipBasketRecord,
+  SavedSipBasketSleeve,
   WatchlistRecord,
 } from './types/market';
 
@@ -1024,6 +1034,501 @@ export async function deleteBacktestRun(userId: string, runId: string): Promise<
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+function sanitizeSipBasketSleeves(sleeves: SavedSipBasketSleeve[]): SavedSipBasketSleeve[] {
+  const validKeys = new Set([
+    'nifty50',
+    'niftyNext50',
+    'midcap150',
+    'smallcap250',
+    'gold',
+    'debt',
+    'custom',
+  ]);
+  const validAssets = new Set(['Equity', 'Gold', 'Debt']);
+  const cleaned = sleeves
+    .slice(0, 8)
+    .map((s) => ({
+      sleeveKey: validKeys.has(s.sleeveKey) ? s.sleeveKey : ('custom' as const),
+      label: sanitizeText(s.label, 64, 'Custom Sleeve'),
+      assetClass: validAssets.has(s.assetClass) ? s.assetClass : ('Equity' as const),
+      schemeCode: sanitizeSchemeCode(s.schemeCode),
+      schemeName: sanitizeText(s.schemeName, 180, 'Direct Mutual Fund'),
+      targetWeightPct: Number(Math.max(0, Math.min(100, Number(s.targetWeightPct) || 0)).toFixed(2)),
+      color: sanitizeText(s.color || '#0284c7', 24, '#0284c7'),
+    }))
+    .filter((s) => s.targetWeightPct > 0);
+
+  if (cleaned.length > 0) return cleaned;
+  return [
+    {
+      sleeveKey: 'nifty50',
+      label: 'Nifty 50',
+      assetClass: 'Equity',
+      schemeCode: '120716',
+      schemeName: 'UTI Nifty 50 Index Fund - Direct Plan - Growth',
+      targetWeightPct: 100,
+      color: '#059669',
+    },
+  ];
+}
+
+export function subscribeSipBaskets(
+  userId: string,
+  onData: (baskets: SavedSipBasketRecord[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const path = `users/${userId}/sipBaskets`;
+  const q = query(collection(db, 'users', userId, 'sipBaskets'), where('userId', '==', userId));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: SavedSipBasketRecord[] = snapshot.docs.map((d) => d.data() as SavedSipBasketRecord);
+      onData(items);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped as Error);
+      }
+    }
+  );
+}
+
+export async function createSipBasket(
+  userId: string,
+  input: {
+    name: string;
+    templateId: MfBasketTemplateId;
+    investmentMode: 'SIP' | 'LUMPSUM';
+    monthlyAmount: number;
+    sipDay: number;
+    rebalanceMode: MfBasketRebalanceMode;
+    status?: 'ACTIVE' | 'PAUSED';
+    sleeves: SavedSipBasketSleeve[];
+    lastRebalancedRegime: MfMarketRegime;
+    lastRebalancedDate?: string;
+  }
+): Promise<string> {
+  const basketId = sanitizeId(
+    `sip_${input.templateId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+  );
+  const path = `users/${userId}/sipBaskets/${basketId}`;
+
+  const payload = {
+    id: basketId,
+    userId,
+    name: sanitizeText(input.name, 100, 'Dynamic SIP Basket'),
+    templateId: (['long_term', 'mid_term', 'short_term', 'custom'] as const).includes(
+      input.templateId
+    )
+      ? input.templateId
+      : 'custom',
+    investmentMode: input.investmentMode === 'LUMPSUM' ? ('LUMPSUM' as const) : ('SIP' as const),
+    monthlyAmount: Math.max(500, Math.min(100000000, Math.round(Number(input.monthlyAmount) || 10000))),
+    sipDay: Math.max(1, Math.min(28, Math.round(Number(input.sipDay) || 5))),
+    rebalanceMode:
+      input.rebalanceMode === 'STATIC' ? ('STATIC' as const) : ('DYNAMIC_MONTHLY' as const),
+    status: input.status === 'PAUSED' ? ('PAUSED' as const) : ('ACTIVE' as const),
+    sleeves: sanitizeSipBasketSleeves(input.sleeves),
+    lastRebalancedRegime: (['BULL', 'SIDEWAYS', 'DEFENSIVE'] as const).includes(
+      input.lastRebalancedRegime
+    )
+      ? input.lastRebalancedRegime
+      : 'BULL',
+    lastRebalancedDate: sanitizeDate(input.lastRebalancedDate),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'users', userId, 'sipBaskets', basketId), payload);
+    return basketId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateSipBasket(
+  userId: string,
+  basketId: string,
+  patch: {
+    name?: string;
+    investmentMode?: 'SIP' | 'LUMPSUM';
+    monthlyAmount?: number;
+    sipDay?: number;
+    rebalanceMode?: MfBasketRebalanceMode;
+    status?: 'ACTIVE' | 'PAUSED';
+    sleeves?: SavedSipBasketSleeve[];
+    lastRebalancedRegime?: MfMarketRegime;
+    lastRebalancedDate?: string;
+  }
+): Promise<void> {
+  const path = `users/${userId}/sipBaskets/${basketId}`;
+  const updatePayload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+
+  if (patch.name !== undefined) updatePayload.name = sanitizeText(patch.name, 100, 'Dynamic SIP Basket');
+  if (patch.investmentMode !== undefined) {
+    updatePayload.investmentMode = patch.investmentMode === 'LUMPSUM' ? 'LUMPSUM' : 'SIP';
+  }
+  if (patch.monthlyAmount !== undefined) {
+    updatePayload.monthlyAmount = Math.max(
+      500,
+      Math.min(100000000, Math.round(Number(patch.monthlyAmount) || 10000))
+    );
+  }
+  if (patch.sipDay !== undefined) {
+    updatePayload.sipDay = Math.max(1, Math.min(28, Math.round(Number(patch.sipDay) || 5)));
+  }
+  if (patch.rebalanceMode !== undefined) {
+    updatePayload.rebalanceMode = patch.rebalanceMode === 'STATIC' ? 'STATIC' : 'DYNAMIC_MONTHLY';
+  }
+  if (patch.status !== undefined) {
+    updatePayload.status = patch.status === 'PAUSED' ? 'PAUSED' : 'ACTIVE';
+  }
+  if (patch.sleeves !== undefined) {
+    updatePayload.sleeves = sanitizeSipBasketSleeves(patch.sleeves);
+  }
+  if (patch.lastRebalancedRegime !== undefined) {
+    updatePayload.lastRebalancedRegime = (['BULL', 'SIDEWAYS', 'DEFENSIVE'] as const).includes(
+      patch.lastRebalancedRegime
+    )
+      ? patch.lastRebalancedRegime
+      : 'BULL';
+  }
+  if (patch.lastRebalancedDate !== undefined) {
+    updatePayload.lastRebalancedDate = sanitizeDate(patch.lastRebalancedDate);
+  }
+
+  try {
+    await updateDoc(doc(db, 'users', userId, 'sipBaskets', basketId), updatePayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteSipBasket(userId: string, basketId: string): Promise<void> {
+  const path = `users/${userId}/sipBaskets/${basketId}`;
+  try {
+    await deleteDoc(doc(db, 'users', userId, 'sipBaskets', basketId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+function sanitizeObTimeframe(tf: ObTimeframe): ObTimeframe {
+  return (['5m', '15m', '1h', '1d'] as const).includes(tf) ? tf : '15m';
+}
+
+function sanitizeObPrice(val: number): number {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n <= 0) return 0.01;
+  return Number(Math.min(10000000, Math.max(0.01, n)).toFixed(2));
+}
+
+export function subscribeObSetups(
+  userId: string,
+  onData: (setups: SavedObSetupRecord[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const path = `users/${userId}/obSetups`;
+  const q = query(collection(db, 'users', userId, 'obSetups'), where('userId', '==', userId));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: SavedObSetupRecord[] = snapshot.docs.map((d) => d.data() as SavedObSetupRecord);
+      onData(items);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped as Error);
+      }
+    }
+  );
+}
+
+export async function createObSetup(
+  userId: string,
+  input: {
+    symbol: string;
+    ticker: string;
+    companyName: string;
+    sector: string;
+    timeframe: ObTimeframe;
+    bias: 'BULLISH' | 'BEARISH';
+    zoneLow: number;
+    zoneHigh: number;
+    entryPrice: number;
+    stopLoss: number;
+    targetPrice: number;
+    riskReward: number;
+    setupTag: string;
+    notes?: string;
+    status?: ObSetupStatus;
+  }
+): Promise<string> {
+  const cleanSymbol = sanitizeSymbol(input.symbol);
+  const setupId = sanitizeId(
+    `obs_${cleanSymbol.replace(/[^A-Z0-9]/g, '')}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+  );
+  const path = `users/${userId}/obSetups/${setupId}`;
+  const zLow = sanitizeObPrice(Math.min(input.zoneLow, input.zoneHigh));
+  const zHigh = sanitizeObPrice(Math.max(input.zoneLow, input.zoneHigh));
+
+  const payload = {
+    id: setupId,
+    userId,
+    symbol: cleanSymbol,
+    ticker: sanitizeText(input.ticker, 24, cleanSymbol.replace(/\.(NS|BO)$/, '')),
+    companyName: sanitizeText(input.companyName, 120, cleanSymbol),
+    sector: sanitizeText(input.sector, 60, 'NSE F&O'),
+    timeframe: sanitizeObTimeframe(input.timeframe),
+    bias: input.bias === 'BEARISH' ? ('BEARISH' as const) : ('BULLISH' as const),
+    zoneLow: zLow,
+    zoneHigh: zHigh,
+    entryPrice: sanitizeObPrice(input.entryPrice),
+    stopLoss: sanitizeObPrice(input.stopLoss),
+    targetPrice: sanitizeObPrice(input.targetPrice),
+    riskReward: clampAlgoNum(Number(input.riskReward) || 2, 0, 100, 2),
+    setupTag: sanitizeText(input.setupTag, 80, 'Order Block Retest'),
+    notes: (input.notes || '').trim().slice(0, 500),
+    status: (['WATCHING', 'TRIGGERED', 'COMPLETED', 'INVALIDATED'] as const).includes(
+      input.status ?? 'WATCHING'
+    )
+      ? (input.status ?? 'WATCHING')
+      : ('WATCHING' as const),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'users', userId, 'obSetups', setupId), payload);
+    return setupId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateObSetup(
+  userId: string,
+  setupId: string,
+  patch: {
+    status?: ObSetupStatus;
+    notes?: string;
+    entryPrice?: number;
+    stopLoss?: number;
+    targetPrice?: number;
+    riskReward?: number;
+    setupTag?: string;
+  }
+): Promise<void> {
+  const path = `users/${userId}/obSetups/${setupId}`;
+  const updatePayload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (patch.status !== undefined) {
+    updatePayload.status = (['WATCHING', 'TRIGGERED', 'COMPLETED', 'INVALIDATED'] as const).includes(
+      patch.status
+    )
+      ? patch.status
+      : 'WATCHING';
+  }
+  if (patch.notes !== undefined) updatePayload.notes = patch.notes.trim().slice(0, 500);
+  if (patch.entryPrice !== undefined) updatePayload.entryPrice = sanitizeObPrice(patch.entryPrice);
+  if (patch.stopLoss !== undefined) updatePayload.stopLoss = sanitizeObPrice(patch.stopLoss);
+  if (patch.targetPrice !== undefined) updatePayload.targetPrice = sanitizeObPrice(patch.targetPrice);
+  if (patch.riskReward !== undefined) {
+    updatePayload.riskReward = clampAlgoNum(Number(patch.riskReward) || 0, 0, 100, 2);
+  }
+  if (patch.setupTag !== undefined) {
+    updatePayload.setupTag = sanitizeText(patch.setupTag, 80, 'Order Block Retest');
+  }
+
+  try {
+    await updateDoc(doc(db, 'users', userId, 'obSetups', setupId), updatePayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteObSetup(userId: string, setupId: string): Promise<void> {
+  const path = `users/${userId}/obSetups/${setupId}`;
+  try {
+    await deleteDoc(doc(db, 'users', userId, 'obSetups', setupId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeObJournal(
+  userId: string,
+  onData: (entries: ObJournalEntryRecord[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const path = `users/${userId}/obJournal`;
+  const q = query(collection(db, 'users', userId, 'obJournal'), where('userId', '==', userId));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: ObJournalEntryRecord[] = snapshot.docs.map(
+        (d) => d.data() as ObJournalEntryRecord
+      );
+      onData(items);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped as Error);
+      }
+    }
+  );
+}
+
+export async function createObJournalEntry(
+  userId: string,
+  input: {
+    symbol: string;
+    ticker: string;
+    companyName: string;
+    direction: 'LONG' | 'SHORT';
+    timeframe: ObTimeframe;
+    setupType: ObJournalSetupType;
+    entryPrice: number;
+    stopLoss: number;
+    targetPrice: number;
+    exitPrice: number | null;
+    quantity: number;
+    status: 'OPEN' | 'CLOSED';
+    realizedPnl: number;
+    rMultiple: number;
+    entryDate: string;
+    exitDate?: string;
+    thesis?: string;
+    lesson?: string;
+  }
+): Promise<string> {
+  const cleanSymbol = sanitizeSymbol(input.symbol);
+  const entryId = sanitizeId(
+    `obj_${cleanSymbol.replace(/[^A-Z0-9]/g, '')}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+  );
+  const path = `users/${userId}/obJournal/${entryId}`;
+
+  const payload = {
+    id: entryId,
+    userId,
+    symbol: cleanSymbol,
+    ticker: sanitizeText(input.ticker, 24, cleanSymbol.replace(/\.(NS|BO)$/, '')),
+    companyName: sanitizeText(input.companyName, 120, cleanSymbol),
+    direction: input.direction === 'SHORT' ? ('SHORT' as const) : ('LONG' as const),
+    timeframe: sanitizeObTimeframe(input.timeframe),
+    setupType: (['BULLISH_OB', 'BEARISH_OB', 'LIQUIDITY_SWEEP', 'FVG_BOS'] as const).includes(
+      input.setupType
+    )
+      ? input.setupType
+      : ('BULLISH_OB' as const),
+    entryPrice: sanitizeObPrice(input.entryPrice),
+    stopLoss: sanitizeObPrice(input.stopLoss),
+    targetPrice: sanitizeObPrice(input.targetPrice),
+    exitPrice:
+      typeof input.exitPrice === 'number' && Number.isFinite(input.exitPrice) && input.exitPrice > 0
+        ? sanitizeObPrice(input.exitPrice)
+        : null,
+    quantity: clampAlgoNum(Math.max(1, Number(input.quantity) || 1), 1, 10000000, 2),
+    status: input.status === 'CLOSED' ? ('CLOSED' as const) : ('OPEN' as const),
+    realizedPnl: clampAlgoNum(Number(input.realizedPnl) || 0, -1000000000, 1000000000, 2),
+    rMultiple: clampAlgoNum(Number(input.rMultiple) || 0, -100, 100, 2),
+    entryDate: sanitizeDate(input.entryDate),
+    exitDate: (input.exitDate || '').trim().slice(0, 20),
+    thesis: (input.thesis || '').trim().slice(0, 600),
+    lesson: (input.lesson || '').trim().slice(0, 600),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'users', userId, 'obJournal', entryId), payload);
+    return entryId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateObJournalEntry(
+  userId: string,
+  entryId: string,
+  patch: {
+    entryPrice?: number;
+    stopLoss?: number;
+    targetPrice?: number;
+    exitPrice?: number | null;
+    quantity?: number;
+    status?: 'OPEN' | 'CLOSED';
+    realizedPnl?: number;
+    rMultiple?: number;
+    exitDate?: string;
+    thesis?: string;
+    lesson?: string;
+  }
+): Promise<void> {
+  const path = `users/${userId}/obJournal/${entryId}`;
+  const updatePayload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (patch.entryPrice !== undefined) updatePayload.entryPrice = sanitizeObPrice(patch.entryPrice);
+  if (patch.stopLoss !== undefined) updatePayload.stopLoss = sanitizeObPrice(patch.stopLoss);
+  if (patch.targetPrice !== undefined) updatePayload.targetPrice = sanitizeObPrice(patch.targetPrice);
+  if (patch.exitPrice !== undefined) {
+    updatePayload.exitPrice =
+      typeof patch.exitPrice === 'number' && Number.isFinite(patch.exitPrice) && patch.exitPrice > 0
+        ? sanitizeObPrice(patch.exitPrice)
+        : null;
+  }
+  if (patch.quantity !== undefined) {
+    updatePayload.quantity = clampAlgoNum(Math.max(1, Number(patch.quantity) || 1), 1, 10000000, 2);
+  }
+  if (patch.status !== undefined) {
+    updatePayload.status = patch.status === 'CLOSED' ? 'CLOSED' : 'OPEN';
+  }
+  if (patch.realizedPnl !== undefined) {
+    updatePayload.realizedPnl = clampAlgoNum(
+      Number(patch.realizedPnl) || 0,
+      -1000000000,
+      1000000000,
+      2
+    );
+  }
+  if (patch.rMultiple !== undefined) {
+    updatePayload.rMultiple = clampAlgoNum(Number(patch.rMultiple) || 0, -100, 100, 2);
+  }
+  if (patch.exitDate !== undefined) updatePayload.exitDate = patch.exitDate.trim().slice(0, 20);
+  if (patch.thesis !== undefined) updatePayload.thesis = patch.thesis.trim().slice(0, 600);
+  if (patch.lesson !== undefined) updatePayload.lesson = patch.lesson.trim().slice(0, 600);
+
+  try {
+    await updateDoc(doc(db, 'users', userId, 'obJournal', entryId), updatePayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteObJournalEntry(userId: string, entryId: string): Promise<void> {
+  const path = `users/${userId}/obJournal/${entryId}`;
+  try {
+    await deleteDoc(doc(db, 'users', userId, 'obJournal', entryId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 
 
 

@@ -29,6 +29,9 @@ import type {
   StrategyConstituent,
 } from '../types/market';
 import { formatINR, formatPercent } from '../utils/portfolioAnalytics';
+import { useExperienceMode } from '../contexts/ExperienceModeContext';
+import { buildStrategyBeginnerSummary } from '../utils/beginnerIntelligence';
+import { TermExplainer } from './TermExplainer';
 
 type StrategySortKey =
   | 'ticker'
@@ -58,6 +61,7 @@ export function AiStrategiesView({
   isInWatchlist,
   onStageBuy,
 }: AiStrategiesViewProps) {
+  const { isBeginner, openLearnGuide } = useExperienceMode();
   const [data, setData] = useState<AiStrategiesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -350,8 +354,26 @@ export function AiStrategiesView({
                   {activeStrategy.name}
                 </h3>
               </div>
-              <div className="text-xs text-slate-600 max-w-xl leading-relaxed">
-                {activeStrategy.methodology}
+              <div className="text-xs text-slate-600 max-w-xl leading-relaxed space-y-1.5">
+                {isBeginner ? (
+                  <>
+                    <p className="text-slate-800 font-medium">
+                      {buildStrategyBeginnerSummary(activeStrategy)}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {activeStrategy.methodology}{' '}
+                      <button
+                        type="button"
+                        onClick={() => openLearnGuide('chart_fundamentals')}
+                        className="text-blue-700 hover:underline font-medium"
+                      >
+                        Learn what these metrics mean →
+                      </button>
+                    </p>
+                  </>
+                ) : (
+                  activeStrategy.methodology
+                )}
               </div>
             </div>
 
@@ -399,12 +421,24 @@ export function AiStrategiesView({
               </div>
 
               <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg">
-                <div className="text-xs text-slate-500">Portfolio Fundamental Profile</div>
+                <div className="text-xs text-slate-500">
+                  <TermExplainer
+                    term="roce"
+                    customBeginnerLabel="Average Business Efficiency"
+                    customProLabel="Portfolio Fundamental Profile"
+                    align="right"
+                  />
+                </div>
                 <div className="text-xl font-bold font-mono-tabular text-slate-900 mt-1">
                   {activeStrategy.avgRoce !== null ? `${activeStrategy.avgRoce.toFixed(1)}% ROCE` : '—'}
                 </div>
                 <div className="text-[11px] font-mono-tabular text-slate-500 mt-0.5">
-                  Avg P/E:{' '}
+                  <TermExplainer
+                    term="pe_ratio"
+                    customBeginnerLabel="Avg Price/Earnings"
+                    customProLabel="Avg P/E"
+                    align="right"
+                  />:{' '}
                   {activeStrategy.avgPe !== null ? `${activeStrategy.avgPe.toFixed(1)}x` : 'N/A'}
                 </div>
               </div>
@@ -661,7 +695,7 @@ export function AiStrategiesView({
                       onSort={handleSort}
                     />
                     <SortableTh
-                      label="P/E"
+                      label={isBeginner ? 'Price/Earn' : 'P/E'}
                       sortKey="peRatio"
                       activeKey={sortKey}
                       direction={sortDir}
@@ -669,7 +703,7 @@ export function AiStrategiesView({
                       onSort={handleSort}
                     />
                     <SortableTh
-                      label="ROCE"
+                      label={isBeginner ? 'Efficiency' : 'ROCE'}
                       sortKey="roce"
                       activeKey={sortKey}
                       direction={sortDir}
@@ -677,7 +711,7 @@ export function AiStrategiesView({
                       onSort={handleSort}
                     />
                     <SortableTh
-                      label="RSI (14)"
+                      label={isBeginner ? 'Momentum' : 'RSI (14)'}
                       sortKey="rsi14"
                       activeKey={sortKey}
                       direction={sortDir}

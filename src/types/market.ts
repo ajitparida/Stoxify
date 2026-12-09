@@ -1230,5 +1230,374 @@ export interface BacktestRunFirestoreRecord {
   updatedAt?: unknown;
 }
 
+export type MfBasketSleeveKey =
+  | 'nifty50'
+  | 'niftyNext50'
+  | 'midcap150'
+  | 'smallcap250'
+  | 'gold'
+  | 'debt'
+  | 'custom';
+
+export type MfMarketRegime = 'BULL' | 'SIDEWAYS' | 'DEFENSIVE';
+
+export type MfBasketTemplateId = 'long_term' | 'mid_term' | 'short_term' | 'custom';
+
+export type MfBasketRebalanceMode = 'DYNAMIC_MONTHLY' | 'STATIC';
+
+export interface MfBasketSleeveConfig {
+  sleeveKey: MfBasketSleeveKey;
+  label: string;
+  assetClass: 'Equity' | 'Gold' | 'Debt';
+  schemeCode: string;
+  schemeName: string;
+  fundHouse: string;
+  category: string;
+  weightPct: number;
+  color: string;
+  latestNav: number;
+  latestNavDate: string | null;
+  return1Y: number | null;
+  return3Y: number | null;
+  estTer: number;
+}
+
+export interface MfBasketHorizonMetric {
+  horizonKey: '1Y' | '2Y' | '3Y' | '4Y' | 'SINCE_LIVE';
+  label: string;
+  subLabel?: string;
+  sipReturnPct: number | null;
+  sipBenchmarkPct: number | null;
+  sipAlphaPct: number | null;
+  lumpsumReturnPct: number | null;
+  lumpsumBenchmarkPct: number | null;
+  lumpsumAlphaPct: number | null;
+}
+
+export interface MfBasketGrowthPoint {
+  date: string;
+  basketIndex: number;
+  benchmarkIndex: number;
+  regime: MfMarketRegime;
+  equityPct: number;
+  goldPct: number;
+  debtPct: number;
+}
+
+export interface MfMarketRegimeSnapshot {
+  regime: MfMarketRegime;
+  label: string;
+  description: string;
+  benchmarkSymbol: string;
+  benchmarkName: string;
+  benchmarkPrice: number;
+  dma50: number;
+  dma200: number;
+  distFrom200DmaPct: number;
+  rsi14: number;
+  drawdown6mPct: number;
+  asOfDate: string;
+}
+
+export interface ComputedMfSipBasket {
+  id: string;
+  templateId: MfBasketTemplateId;
+  name: string;
+  horizonLabel: string;
+  tagline: string;
+  benchmarkLabel: string;
+  highlights: string[];
+  rebalanceMode: MfBasketRebalanceMode;
+  sinceLiveDate: string;
+  sinceLiveSipXirr: number | null;
+  sinceLiveBenchmarkSipXirr: number | null;
+  sinceLiveSipAlpha: number | null;
+  sinceLiveLumpsumCagr: number | null;
+  sinceLiveBenchmarkLumpsumCagr: number | null;
+  sinceLiveLumpsumAlpha: number | null;
+  maxDrawdownPct: number | null;
+  benchmarkMaxDrawdownPct: number | null;
+  weightedTerPct: number;
+  sleeves: MfBasketSleeveConfig[];
+  regimeMatrix: Record<MfMarketRegime, { equityPct: number; goldPct: number; debtPct: number }>;
+  performance: MfBasketHorizonMetric[];
+  growthSeries: MfBasketGrowthPoint[];
+}
+
+export interface MfSipBasketsResponse {
+  marketRegime: MfMarketRegimeSnapshot;
+  defaultSleeves: MfBasketSleeveConfig[];
+  baskets: ComputedMfSipBasket[];
+  computedAt: string;
+}
+
+export interface MfBasketSimulateSleeveInput {
+  sleeveKey: MfBasketSleeveKey;
+  label: string;
+  assetClass?: 'Equity' | 'Gold' | 'Debt';
+  schemeCode: string;
+  schemeName?: string;
+  weightPct: number;
+  color?: string;
+}
+
+export interface MfBasketSimulateRequest {
+  name?: string;
+  templateId?: MfBasketTemplateId;
+  rebalanceMode: MfBasketRebalanceMode;
+  sleeves: MfBasketSimulateSleeveInput[];
+}
+
+export interface SavedSipBasketSleeve {
+  sleeveKey: MfBasketSleeveKey;
+  label: string;
+  assetClass: 'Equity' | 'Gold' | 'Debt';
+  schemeCode: string;
+  schemeName: string;
+  targetWeightPct: number;
+  color: string;
+}
+
+export interface SavedSipBasketRecord {
+  id: string;
+  userId: string;
+  name: string;
+  templateId: MfBasketTemplateId;
+  investmentMode: 'SIP' | 'LUMPSUM';
+  monthlyAmount: number;
+  sipDay: number;
+  rebalanceMode: MfBasketRebalanceMode;
+  status: 'ACTIVE' | 'PAUSED';
+  sleeves: SavedSipBasketSleeve[];
+  lastRebalancedRegime: MfMarketRegime;
+  lastRebalancedDate: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type ObTimeframe = '5m' | '15m' | '1h' | '1d';
+
+export type ObBias = 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+
+export type ObZoneStatus = 'UNMITIGATED' | 'TESTED' | 'MITIGATED';
+
+export type ObLiquidityTrapType =
+  | 'NONE'
+  | 'BULL_TRAP_SWEEP'
+  | 'BEAR_TRAP_SWEEP'
+  | 'EQH_POOL'
+  | 'EQL_POOL';
+
+export type ObStructureBreakType =
+  | 'BOS_BULL'
+  | 'BOS_BEAR'
+  | 'CHOCH_BULL'
+  | 'CHOCH_BEAR'
+  | 'NONE';
+
+export type ObSetupStatus = 'WATCHING' | 'TRIGGERED' | 'COMPLETED' | 'INVALIDATED';
+
+export type ObJournalSetupType =
+  | 'BULLISH_OB'
+  | 'BEARISH_OB'
+  | 'LIQUIDITY_SWEEP'
+  | 'FVG_BOS';
+
+export interface ObZone {
+  id: string;
+  type: 'BULLISH' | 'BEARISH';
+  status: ObZoneStatus;
+  startIndex: number;
+  endIndex: number;
+  startTime: number;
+  startLabel: string;
+  high: number;
+  low: number;
+  midpoint: number;
+  displacementPct: number;
+  volumeMultiplier: number;
+  strengthScore: number;
+  mitigatedIndex: number | null;
+  confirmedByBos: boolean;
+  confirmedByFvg: boolean;
+}
+
+export interface ObFairValueGap {
+  id: string;
+  type: 'BULLISH' | 'BEARISH';
+  startIndex: number;
+  startTime: number;
+  top: number;
+  bottom: number;
+  filled: boolean;
+  filledIndex: number | null;
+}
+
+export interface ObLiquidityLevel {
+  id: string;
+  kind: 'EQH' | 'EQL' | 'PDH' | 'PDL' | 'ORH' | 'ORL' | 'SWEEP_HIGH' | 'SWEEP_LOW';
+  label: string;
+  price: number;
+  startIndex: number;
+  swept: boolean;
+  sweptIndex: number | null;
+  isTrap: boolean;
+}
+
+export interface ObStructureBreak {
+  id: string;
+  kind: 'BOS_BULL' | 'BOS_BEAR' | 'CHOCH_BULL' | 'CHOCH_BEAR';
+  label: string;
+  price: number;
+  pivotIndex: number;
+  breakIndex: number;
+  breakLabel: string;
+}
+
+export interface ObTradePlan {
+  direction: 'LONG' | 'SHORT';
+  entryLow: number;
+  entryHigh: number;
+  entryMid: number;
+  stopLoss: number;
+  target1: number;
+  target2: number;
+  riskPct: number;
+  reward1Pct: number;
+  reward2Pct: number;
+  riskReward1: number;
+  riskReward2: number;
+  basisLabel: string;
+}
+
+export interface ObScanCandidate {
+  symbol: string;
+  ticker: string;
+  companyName: string;
+  sector: string;
+  isPortfolioHolding: boolean;
+  isWatchlist: boolean;
+  ltp: number;
+  openPrice: number;
+  prevClose: number;
+  dayChangePct: number;
+  moveFromOpenPct: number;
+  volumeRatio: number;
+  bias: ObBias;
+  institutionalScore: number;
+  cleanMoveRatio: number;
+  activeOrderBlock: ObZone | null;
+  activeObCount: number;
+  distanceToZonePct: number | null;
+  inZoneNow: boolean;
+  liquidityTrap: ObLiquidityTrapType;
+  liquidityTrapLabel: string;
+  lastStructureBreak: ObStructureBreakType;
+  activeFvgCount: number;
+  tradePlan: ObTradePlan | null;
+  lastBarLabel: string;
+}
+
+export interface ObSectorBreadth {
+  sector: string;
+  totalCount: number;
+  bullishCount: number;
+  bearishCount: number;
+  neutralCount: number;
+  avgMovePct: number;
+  topBullTicker: string | null;
+  topBearTicker: string | null;
+}
+
+export interface ObScanResponse {
+  timeframe: ObTimeframe;
+  scannedCount: number;
+  advancingCount: number;
+  decliningCount: number;
+  neutralCount: number;
+  marketBias: ObBias;
+  activeBullishObCount: number;
+  activeBearishObCount: number;
+  liquidityTrapsCount: number;
+  sectorBreadth: ObSectorBreadth[];
+  bullishBoard: ObScanCandidate[];
+  bearishBoard: ObScanCandidate[];
+  allCandidates: ObScanCandidate[];
+  computedAt: string;
+}
+
+export interface ObChartResponse {
+  symbol: string;
+  ticker: string;
+  companyName: string;
+  sector: string;
+  timeframe: ObTimeframe;
+  ltp: number;
+  dayChangePct: number;
+  moveFromOpenPct: number;
+  bias: ObBias;
+  institutionalScore: number;
+  cleanMoveRatio: number;
+  atr14: number;
+  candles: CandlePoint[];
+  orderBlocks: ObZone[];
+  fairValueGaps: ObFairValueGap[];
+  liquidityLevels: ObLiquidityLevel[];
+  structureBreaks: ObStructureBreak[];
+  tradePlan: ObTradePlan | null;
+  liquidityTrap: ObLiquidityTrapType;
+  liquidityTrapLabel: string;
+  lastStructureBreak: ObStructureBreakType;
+  computedAt: string;
+}
+
+export interface SavedObSetupRecord {
+  id: string;
+  userId: string;
+  symbol: string;
+  ticker: string;
+  companyName: string;
+  sector: string;
+  timeframe: ObTimeframe;
+  bias: 'BULLISH' | 'BEARISH';
+  zoneLow: number;
+  zoneHigh: number;
+  entryPrice: number;
+  stopLoss: number;
+  targetPrice: number;
+  riskReward: number;
+  setupTag: string;
+  notes: string;
+  status: ObSetupStatus;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ObJournalEntryRecord {
+  id: string;
+  userId: string;
+  symbol: string;
+  ticker: string;
+  companyName: string;
+  direction: 'LONG' | 'SHORT';
+  timeframe: ObTimeframe;
+  setupType: ObJournalSetupType;
+  entryPrice: number;
+  stopLoss: number;
+  targetPrice: number;
+  exitPrice: number | null;
+  quantity: number;
+  status: 'OPEN' | 'CLOSED';
+  realizedPnl: number;
+  rMultiple: number;
+  entryDate: string;
+  exitDate: string;
+  thesis: string;
+  lesson: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+
 
 

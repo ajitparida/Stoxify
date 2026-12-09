@@ -26,6 +26,7 @@ import {
   type MfImportFileInput,
 } from './mutualFundAiService.ts';
 import { parseMutualFundCsv, parseStockPortfolioCsv } from './csvParser.ts';
+import { getDynamicMfSipBaskets, simulateCustomMfSipBasket } from './mfBasketService.ts';
 import {
   generateCapitalRotation,
   getAiStrategyBaskets,
@@ -41,6 +42,7 @@ import {
   run10YearBacktest,
   runDeterministicValidationSuite,
 } from './historicalBacktestService.ts';
+import { getOrderBlockChart, scanOrderBlocks } from './orderBlockService.ts';
 import type {
   AlgoOrderRecord,
   AlgoStrategyDraft,
@@ -48,13 +50,16 @@ import type {
   AnalyzedMutualFund,
   BacktestRunRequest,
   ChartRange,
+  MfBasketSimulateRequest,
   MutualFundHoldingRecord,
   MutualFundSummaryMetrics,
+  ObTimeframe,
 } from '../src/types/market.ts';
 
 dotenv.config();
 
 const VALID_RANGES = new Set<ChartRange>(['1d', '5d', '1mo', '6mo', '1y', '3y', '5y', 'max']);
+const VALID_OB_TIMEFRAMES = new Set<ObTimeframe>(['5m', '15m', '1h', '1d']);
 
 function formatRouteError(err: unknown, fallback: string): string {
   const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
@@ -459,6 +464,36 @@ export function createApiApp(): Express {
     }
   });
 
+  app.get('/api/mf/baskets', async (req, res) => {
+    try {
+      const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+      const data = await getDynamicMfSipBaskets(forceRefresh);
+      res.json(data);
+    } catch (error) {
+      console.error('MF dynamic baskets endpoint error:', error);
+      const message =
+        error instanceof Error ? error.message : 'Failed to compute dynamic mutual fund SIP baskets.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/mf/baskets/simulate', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as MfBasketSimulateRequest;
+      if (!Array.isArray(body.sleeves) || body.sleeves.length === 0) {
+        res.status(400).json({ error: 'Provide at least one mutual fund sleeve to simulate.' });
+        return;
+      }
+      const result = await simulateCustomMfSipBasket(body);
+      res.json(result);
+    } catch (error) {
+      console.error('MF basket simulate endpoint error:', error);
+      const message =
+        error instanceof Error ? error.message : 'Failed to simulate custom mutual fund basket.';
+      res.status(400).json({ error: message });
+    }
+  });
+
   app.post('/api/backtest/run', async (req, res) => {
     try {
       const body = (req.body ?? {}) as BacktestRunRequest;
@@ -538,6 +573,61 @@ export function createApiApp(): Express {
   app.get('/api/backtest/self-test', (_req, res) => {
     const report = runDeterministicValidationSuite();
     res.json(report);
+  });
+
+  app.post('/api/order-blocks/scan', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        timeframe?: ObTimeframe;
+        portfolioSymbols?: string[];
+        watchlistSymbols?: string[];
+        forceRefresh?: boolean;
+      };
+      const timeframe: ObTimeframe =
+        body.timeframe && VALID_OB_TIMEFRAMES.has(body.timeframe) ? body.timeframe : '15m';
+      const portfolioSymbols = Array.isArray(body.portfolioSymbols)
+        ? body.portfolioSymbols.filter((s): s is string => typeof s === 'string').slice(0, 60)
+        : [];
+      const watchlistSymbols = Array.isArray(body.watchlistSymbols)
+        ? body.watchlistSymbols.filter((s): s is string => typeof s === 'string').slice(0, 40)
+        : [];
+      const result = await scanOrderBlocks({
+        timeframe,
+        portfolioSymbols,
+        watchlistSymbols,
+        forceRefresh: Boolean(body.forceRefresh),
+      });
+      res.json(result);
+    } catch (error) {
+      console.error('Order block scan endpoint error:', error);
+      res.status(500).json({
+        error: formatRouteError(error, 'Failed to scan NSE F&O Order Blocks.'),
+      });
+    }
+  });
+
+  app.get('/api/order-blocks/chart/:symbol', async (req, res) => {
+    try {
+      const symbol = decodeURIComponent(req.params.symbol || '').trim();
+      if (!symbol) {
+        res.status(400).json({ error: 'A valid NSE/BSE symbol is required.' });
+        return;
+      }
+      const rawTf = String(req.query.timeframe ?? '15m') as ObTimeframe;
+      const timeframe: ObTimeframe = VALID_OB_TIMEFRAMES.has(rawTf) ? rawTf : '15m';
+      const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+      const chart = await getOrderBlockChart(symbol, timeframe, forceRefresh);
+      if (!chart) {
+        res.status(404).json({ error: `Unable to load Order Block chart data for ${symbol}.` });
+        return;
+      }
+      res.json(chart);
+    } catch (error) {
+      console.error('Order block chart endpoint error:', error);
+      res.status(500).json({
+        error: formatRouteError(error, 'Failed to load Order Block SMC chart.'),
+      });
+    }
   });
 
   app.use('/api', (_req, res) => {

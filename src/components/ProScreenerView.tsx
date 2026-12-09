@@ -15,6 +15,8 @@ import {
   getConfidenceScoreTone,
 } from './ConfidenceBreakdownBar';
 import { PatternDiscoveryHub } from './PatternDiscoveryHub';
+import { useExperienceMode } from '../contexts/ExperienceModeContext';
+import { TermExplainer } from './TermExplainer';
 
 interface ProScreenerViewProps {
   onInspectChart: (symbol: string) => void;
@@ -46,6 +48,7 @@ export function ProScreenerView({
   onToggleWatchlist,
   isInWatchlist,
 }: ProScreenerViewProps) {
+  const { isBeginner, openLearnGuide } = useExperienceMode();
   const [stocks, setStocks] = useState<MarketQuote[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -248,9 +251,14 @@ export function ProScreenerView({
       <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-bold text-slate-900">Stoxify Pro Stock Screener</h2>
+            <h2 className="text-base font-bold text-slate-900">
+              {isBeginner ? 'Stock Finder & Smart Screener' : 'Stoxify Pro Stock Screener'}
+            </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              {activePresetHint} · Live Yahoo Finance fundamentals &amp; calibrated 4-pillar Confidence Score
+              {activePresetHint} ·{' '}
+              {isBeginner
+                ? 'Hover any underlined term below to see what it means in plain English'
+                : 'Live Yahoo Finance fundamentals & calibrated 4-pillar Confidence Score'}
             </p>
           </div>
           <button
@@ -262,6 +270,30 @@ export function ProScreenerView({
             Refresh Universe
           </button>
         </div>
+
+        {isBeginner && (
+          <div className="px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <strong className="text-slate-900">Quick Beginner Tip:</strong>
+              <span>Look for high</span>
+              <TermExplainer term="confidence" />
+              <span>(70%+), healthy</span>
+              <TermExplainer term="rsi_14" />
+              <span>(45–65),</span>
+              <TermExplainer term="sma_200" customBeginnerLabel="Above 200D Trend" />
+              <span>, and strong</span>
+              <TermExplainer term="roce" />
+              <span>(15%+).</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => openLearnGuide('chart_fundamentals')}
+              className="text-xs font-medium text-blue-700 hover:text-blue-800 whitespace-nowrap shrink-0"
+            >
+              Open Visual Guide →
+            </button>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 rounded-lg">
           {PRESETS.map((item) => (
@@ -408,7 +440,7 @@ export function ProScreenerView({
                     onSort={toggleSort}
                   />
                   <SortableTh
-                    label="Confidence"
+                    label={isBeginner ? 'Setup Score' : 'Confidence'}
                     sortKey="confidence"
                     activeKey={sortField}
                     direction={sortDir}
@@ -416,7 +448,7 @@ export function ProScreenerView({
                     onSort={toggleSort}
                   />
                   <SortableTh
-                    label="LTP"
+                    label={isBeginner ? 'Price' : 'LTP'}
                     sortKey="price"
                     activeKey={sortField}
                     direction={sortDir}
@@ -424,7 +456,7 @@ export function ProScreenerView({
                     onSort={toggleSort}
                   />
                   <SortableTh
-                    label="1D Chg"
+                    label={isBeginner ? 'Today' : '1D Chg'}
                     sortKey="changePercent"
                     activeKey={sortField}
                     direction={sortDir}
@@ -432,16 +464,23 @@ export function ProScreenerView({
                     onSort={toggleSort}
                   />
                   <SortableTh
-                    label="RSI (14)"
+                    label={isBeginner ? 'Momentum' : 'RSI (14)'}
                     sortKey="rsi14"
                     activeKey={sortField}
                     direction={sortDir}
                     align="right"
                     onSort={toggleSort}
                   />
-                  <th className="py-2.5 px-3 text-right">50 / 200 DMA</th>
+                  <th className="py-2.5 px-3 text-right">
+                    <TermExplainer
+                      term="sma_50"
+                      customBeginnerLabel="50D / 200D Trend"
+                      customProLabel="50 / 200 DMA"
+                      align="right"
+                    />
+                  </th>
                   <SortableTh
-                    label="Vol Ratio"
+                    label={isBeginner ? 'Activity' : 'Vol Ratio'}
                     sortKey="volumeRatio"
                     activeKey={sortField}
                     direction={sortDir}
@@ -449,7 +488,7 @@ export function ProScreenerView({
                     onSort={toggleSort}
                   />
                   <SortableTh
-                    label="Live P/E · ROE"
+                    label={isBeginner ? 'Price/Earn · Eff.' : 'Live P/E · ROE'}
                     sortKey="peRatio"
                     activeKey={sortField}
                     direction={sortDir}
@@ -572,7 +611,7 @@ export function ProScreenerView({
                             <span
                               className={bullishDma ? 'text-green-700 font-medium' : 'text-slate-600'}
                             >
-                              {bullishDma ? 'Golden' : 'Neutral'}
+                              {bullishDma ? (isBeginner ? 'Uptrend' : 'Golden') : 'Neutral'}
                             </span>
                             <div className="text-[10px] text-slate-400">
                               {s.sma50 ? `₹${Math.round(s.sma50)}` : '—'} /{' '}

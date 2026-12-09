@@ -40,6 +40,9 @@ import {
   EarningsRiskTag,
   getConfidenceScoreTone,
 } from './ConfidenceBreakdownBar';
+import { useExperienceMode } from '../contexts/ExperienceModeContext';
+import { buildLiveChartBeginnerSummary } from '../utils/beginnerIntelligence';
+import { TermExplainer } from './TermExplainer';
 
 export interface ChartOverlayLevels {
   entryLow?: number;
@@ -98,6 +101,7 @@ export function MarketChartTerminal({
   onOutlookUpdated,
   onInspectBacktest,
 }: MarketChartTerminalProps) {
+  const { isBeginner, openLearnGuide } = useExperienceMode();
   const [range, setRange] = useState<ChartRange>('6mo');
   const [chartData, setChartData] = useState<ChartResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -503,6 +507,32 @@ export function MarketChartTerminal({
               </div>
             </div>
 
+            {/* Beginner Mode: Plain-English Stock Snapshot */}
+            {isBeginner && quote && (() => {
+              const snapshot = buildLiveChartBeginnerSummary(quote, outlook);
+              return (
+                <div className="mt-4 p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                      <span className="font-semibold text-slate-900">Plain-English Snapshot</span>
+                      <span className="text-slate-300">·</span>
+                      <span className="font-medium text-blue-800">{snapshot.trendVerdict}</span>
+                      <span className="text-slate-300">·</span>
+                      <span className="text-slate-700">{snapshot.momentumVerdict}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openLearnGuide('chart_fundamentals')}
+                      className="text-xs font-medium text-blue-700 hover:text-blue-800 whitespace-nowrap shrink-0"
+                    >
+                      How to read charts →
+                    </button>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">{snapshot.plainSummary}</p>
+                </div>
+              );
+            })()}
+
             {/* Chart Controls Toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-4 py-4">
               <div className="flex flex-wrap items-center gap-3">
@@ -544,7 +574,11 @@ export function MarketChartTerminal({
                     onChange={(e) => setShowEma20(e.target.checked)}
                     className="rounded border-slate-300 text-blue-700 focus:ring-blue-600"
                   />
-                  <span>EMA 20</span>
+                  <TermExplainer
+                    term="ema_20"
+                    customBeginnerLabel="20-Day Trend"
+                    customProLabel="EMA 20"
+                  />
                 </label>
                 <label className="inline-flex items-center gap-1.5 text-slate-700 cursor-pointer">
                   <input
@@ -553,7 +587,11 @@ export function MarketChartTerminal({
                     onChange={(e) => setShowSma50(e.target.checked)}
                     className="rounded border-slate-300 text-amber-600 focus:ring-amber-500"
                   />
-                  <span>SMA 50</span>
+                  <TermExplainer
+                    term="sma_50"
+                    customBeginnerLabel="50-Day Trend"
+                    customProLabel="SMA 50"
+                  />
                 </label>
                 {(effectiveTargetPrice || effectiveAvgBuy || effectiveStopLoss) && (
                   <button
@@ -750,7 +788,13 @@ export function MarketChartTerminal({
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-500">RSI (14)</div>
+                  <div className="text-xs text-slate-500">
+                    <TermExplainer
+                      term="rsi_14"
+                      customBeginnerLabel="Momentum Meter"
+                      customProLabel="RSI (14)"
+                    />
+                  </div>
                   <div
                     className={`text-sm font-semibold font-mono-tabular mt-0.5 ${
                       (quote.rsi14 ?? 50) < 35
@@ -767,20 +811,37 @@ export function MarketChartTerminal({
                         : quote.rsi14 < 35
                         ? 'Oversold'
                         : quote.rsi14 > 70
-                        ? 'Overbought'
-                        : 'Neutral'}
+                        ? isBeginner
+                          ? 'Overheated'
+                          : 'Overbought'
+                        : isBeginner
+                          ? 'Balanced'
+                          : 'Neutral'}
                     </span>
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-500">50-DMA / 200-DMA</div>
+                  <div className="text-xs text-slate-500">
+                    <TermExplainer
+                      term="sma_200"
+                      customBeginnerLabel="50D / 200D Trend"
+                      customProLabel="50-DMA / 200-DMA"
+                    />
+                  </div>
                   <div className="text-sm font-semibold font-mono-tabular text-slate-900 mt-0.5">
                     {quote.sma50 ? formatINR(quote.sma50) : '—'} /{' '}
                     {quote.sma200 ? formatINR(quote.sma200) : '—'}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-500">Volume vs 20D Avg</div>
+                  <div className="text-xs text-slate-500">
+                    <TermExplainer
+                      term="vol_ratio"
+                      customBeginnerLabel="Trading Activity"
+                      customProLabel="Volume vs 20D Avg"
+                      align="right"
+                    />
+                  </div>
                   <div className="text-sm font-semibold font-mono-tabular text-slate-900 mt-0.5">
                     {formatVolume(quote.volume)}{' '}
                     <span className="text-xs text-slate-500">({quote.volumeRatio.toFixed(2)}x)</span>
@@ -936,7 +997,13 @@ export function MarketChartTerminal({
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 text-xs">
                   <div>
-                    <div className="text-[11px] text-slate-500">Trailing P/E</div>
+                    <div className="text-[11px] text-slate-500">
+                      <TermExplainer
+                        term="pe_ratio"
+                        customBeginnerLabel="Price / Profit"
+                        customProLabel="Trailing P/E"
+                      />
+                    </div>
                     <div className="font-mono-tabular font-semibold text-slate-900 mt-0.5">
                       {outlook.fundamentals.trailingPE !== null
                         ? `${outlook.fundamentals.trailingPE.toFixed(1)}x`
@@ -953,7 +1020,13 @@ export function MarketChartTerminal({
                   </div>
                   <div>
                     <div className="text-[11px] text-slate-500">
-                      {outlook.fundamentals.roePct !== null ? 'ROE' : 'ROCE Proxy'}
+                      <TermExplainer
+                        term="roce"
+                        customBeginnerLabel="Business Eff."
+                        customProLabel={
+                          outlook.fundamentals.roePct !== null ? 'ROE' : 'ROCE Proxy'
+                        }
+                      />
                     </div>
                     <div className="font-mono-tabular font-semibold text-slate-900 mt-0.5">
                       {(outlook.fundamentals.roePct ?? outlook.fundamentals.roceProxyPct) !== null
@@ -1032,7 +1105,14 @@ export function MarketChartTerminal({
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] text-slate-500">Debt / Equity</div>
+                    <div className="text-[11px] text-slate-500">
+                      <TermExplainer
+                        term="debt_equity"
+                        customBeginnerLabel="Debt Load"
+                        customProLabel="Debt / Equity"
+                        align="right"
+                      />
+                    </div>
                     <div className="font-mono-tabular font-semibold text-slate-900 mt-0.5">
                       {outlook.fundamentals.debtToEquity !== null
                         ? `${outlook.fundamentals.debtToEquity.toFixed(2)}x`

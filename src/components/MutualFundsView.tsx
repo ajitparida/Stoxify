@@ -8,6 +8,7 @@ import {
   Clock,
   Database,
   FileSpreadsheet,
+  Layers,
   Loader2,
   Pencil,
   Plus,
@@ -29,10 +30,16 @@ import {
 import type {
   AnalyzedMutualFund,
   MfAiSwitchAdviceResponse,
+  MfBasketRebalanceMode,
+  MfBasketTemplateId,
+  MfMarketRegime,
   MutualFundAnalysisResponse,
   MutualFundHoldingRecord,
+  SavedSipBasketRecord,
+  SavedSipBasketSleeve,
 } from '../types/market';
 import { formatINR, formatPercent } from '../utils/portfolioAnalytics';
+import { MfSipBasketsView } from './MfSipBasketsView';
 import { SortableTh } from './SortableTh';
 
 interface MutualFundsViewProps {
@@ -56,9 +63,49 @@ interface MutualFundsViewProps {
   aiAdviceError: string | null;
   onGenerateAiAdvice: () => void;
   onRefreshAnalysis: () => void;
+  savedSipBaskets: SavedSipBasketRecord[];
+  onSaveSipBasket: (input: {
+    id?: string;
+    name: string;
+    templateId: MfBasketTemplateId;
+    investmentMode: 'SIP' | 'LUMPSUM';
+    monthlyAmount: number;
+    sipDay: number;
+    rebalanceMode: MfBasketRebalanceMode;
+    status?: 'ACTIVE' | 'PAUSED';
+    sleeves: SavedSipBasketSleeve[];
+    lastRebalancedRegime: MfMarketRegime;
+    lastRebalancedDate: string;
+  }) => Promise<void>;
+  onUpdateSipBasket: (
+    basketId: string,
+    patch: {
+      status?: 'ACTIVE' | 'PAUSED';
+      sleeves?: SavedSipBasketSleeve[];
+      lastRebalancedRegime?: MfMarketRegime;
+      lastRebalancedDate?: string;
+      monthlyAmount?: number;
+      sipDay?: number;
+    }
+  ) => Promise<void>;
+  onDeleteSipBasket: (basketId: string) => Promise<void>;
+  onAddBasketToMutualFunds: (
+    items: Array<{
+      schemeCode: string;
+      schemeName: string;
+      fundHouse: string;
+      category: string;
+      units: number;
+      avgNav: number;
+      purchaseDate: string;
+      isSip: boolean;
+      monthlySipAmount: number;
+    }>
+  ) => Promise<void>;
+  onNotify: (message: string, tone?: 'success' | 'error') => void;
 }
 
-type MfSubTab = 'ledger' | 'report_card' | 'switches';
+type MfSubTab = 'ledger' | 'report_card' | 'switches' | 'sip_baskets';
 type MfSortKey =
   | 'schemeName'
   | 'units'
@@ -117,6 +164,12 @@ export function MutualFundsView({
   aiAdviceError,
   onGenerateAiAdvice,
   onRefreshAnalysis,
+  savedSipBaskets,
+  onSaveSipBasket,
+  onUpdateSipBasket,
+  onDeleteSipBasket,
+  onAddBasketToMutualFunds,
+  onNotify,
 }: MutualFundsViewProps) {
   const [subTab, setSubTab] = useState<MfSubTab>('ledger');
   const [filterText, setFilterText] = useState('');
@@ -529,6 +582,17 @@ export function MutualFundsView({
           >
             AI Switch Plan ({actionableSwitches.length})
           </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('sip_baskets')}
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+              subTab === 'sip_baskets'
+                ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Dynamic SIP Baskets{savedSipBaskets.length > 0 ? ` (${savedSipBaskets.length})` : ''}
+          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -622,16 +686,34 @@ export function MutualFundsView({
         </div>
       )}
 
-      {/* Empty State */}
-      {holdings.length === 0 ? (
+      {/* Dynamic SIP Baskets Tab (Accessible even when holdings are empty) */}
+      {subTab === 'sip_baskets' ? (
+        <MfSipBasketsView
+          savedBaskets={savedSipBaskets}
+          analyzedFunds={funds}
+          isGuestMode={isGuestMode}
+          onSaveBasket={onSaveSipBasket}
+          onUpdateBasket={onUpdateSipBasket}
+          onDeleteBasket={onDeleteSipBasket}
+          onAddBasketToMutualFunds={onAddBasketToMutualFunds}
+          onNotify={onNotify}
+        />
+      ) : holdings.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl py-16 px-6 text-center space-y-3">
           <h3 className="text-sm font-semibold text-slate-900">
             No Mutual Fund holdings added yet
           </h3>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Upload a Zerodha Coin/Kite CSV, CAMS/KFintech CAS PDF, or app screenshots, add any AMFI scheme manually, or pre-load 5 sample schemes to test Report Card &amp; Direct Switch analysis.
+            Upload a Zerodha Coin/Kite CSV, CAMS/KFintech CAS PDF, or app screenshots, add any AMFI scheme manually, explore Dynamic SIP Baskets, or pre-load 5 sample schemes to test Report Card &amp; Direct Switch analysis.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => setSubTab('sip_baskets')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 whitespace-nowrap shrink-0"
+            >
+              <Layers className="w-3.5 h-3.5" /> Explore Dynamic SIP Baskets
+            </button>
             <button
               type="button"
               onClick={onPreloadDemo}

@@ -237,6 +237,112 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation Blueprint: SipBasket
+    function isValidSipBasket(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'name', 'templateId', 'investmentMode',
+          'monthlyAmount', 'sipDay', 'rebalanceMode', 'status',
+          'sleeves', 'lastRebalancedRegime', 'lastRebalancedDate',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'name', 'templateId', 'investmentMode',
+          'monthlyAmount', 'sipDay', 'rebalanceMode', 'status',
+          'sleeves', 'lastRebalancedRegime', 'lastRebalancedDate',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.templateId in ['long_term', 'mid_term', 'short_term', 'custom']
+        && data.investmentMode in ['SIP', 'LUMPSUM']
+        && data.monthlyAmount is number && data.monthlyAmount >= 500 && data.monthlyAmount <= 100000000
+        && data.sipDay is number && data.sipDay >= 1 && data.sipDay <= 28
+        && data.rebalanceMode in ['DYNAMIC_MONTHLY', 'STATIC']
+        && data.status in ['ACTIVE', 'PAUSED']
+        && data.sleeves is list && data.sleeves.size() >= 1 && data.sleeves.size() <= 8 && data.sleeves[0] is map
+        && data.lastRebalancedRegime in ['BULL', 'SIDEWAYS', 'DEFENSIVE']
+        && data.lastRebalancedDate is string && data.lastRebalancedDate.size() >= 10 && data.lastRebalancedDate.size() <= 20 && data.lastRebalancedDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: OrderBlockSetup
+    function isValidObSetup(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'symbol', 'ticker', 'companyName', 'sector',
+          'timeframe', 'bias', 'zoneLow', 'zoneHigh', 'entryPrice',
+          'stopLoss', 'targetPrice', 'riskReward', 'setupTag', 'notes',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'symbol', 'ticker', 'companyName', 'sector',
+          'timeframe', 'bias', 'zoneLow', 'zoneHigh', 'entryPrice',
+          'stopLoss', 'targetPrice', 'riskReward', 'setupTag', 'notes',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.symbol is string && data.symbol.size() >= 1 && data.symbol.size() <= 32 && data.symbol.matches('^[A-Z0-9^._&\\-]+$')
+        && data.ticker is string && data.ticker.size() >= 1 && data.ticker.size() <= 24
+        && data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120
+        && data.sector is string && data.sector.size() >= 1 && data.sector.size() <= 60
+        && data.timeframe in ['5m', '15m', '1h', '1d']
+        && data.bias in ['BULLISH', 'BEARISH']
+        && data.zoneLow is number && data.zoneLow > 0 && data.zoneLow <= 10000000
+        && data.zoneHigh is number && data.zoneHigh >= data.zoneLow && data.zoneHigh <= 10000000
+        && data.entryPrice is number && data.entryPrice > 0 && data.entryPrice <= 10000000
+        && data.stopLoss is number && data.stopLoss > 0 && data.stopLoss <= 10000000
+        && data.targetPrice is number && data.targetPrice > 0 && data.targetPrice <= 10000000
+        && data.riskReward is number && data.riskReward >= 0 && data.riskReward <= 100
+        && data.setupTag is string && data.setupTag.size() >= 1 && data.setupTag.size() <= 80
+        && data.notes is string && data.notes.size() <= 500
+        && data.status in ['WATCHING', 'TRIGGERED', 'COMPLETED', 'INVALIDATED']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: OrderBlockJournalEntry
+    function isValidObJournalEntry(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'symbol', 'ticker', 'companyName', 'direction',
+          'timeframe', 'setupType', 'entryPrice', 'stopLoss', 'targetPrice',
+          'exitPrice', 'quantity', 'status', 'realizedPnl', 'rMultiple',
+          'entryDate', 'exitDate', 'thesis', 'lesson', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'symbol', 'ticker', 'companyName', 'direction',
+          'timeframe', 'setupType', 'entryPrice', 'stopLoss', 'targetPrice',
+          'exitPrice', 'quantity', 'status', 'realizedPnl', 'rMultiple',
+          'entryDate', 'exitDate', 'thesis', 'lesson', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.symbol is string && data.symbol.size() >= 1 && data.symbol.size() <= 32 && data.symbol.matches('^[A-Z0-9^._&\\-]+$')
+        && data.ticker is string && data.ticker.size() >= 1 && data.ticker.size() <= 24
+        && data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120
+        && data.direction in ['LONG', 'SHORT']
+        && data.timeframe in ['5m', '15m', '1h', '1d']
+        && data.setupType in ['BULLISH_OB', 'BEARISH_OB', 'LIQUIDITY_SWEEP', 'FVG_BOS']
+        && data.entryPrice is number && data.entryPrice > 0 && data.entryPrice <= 10000000
+        && data.stopLoss is number && data.stopLoss > 0 && data.stopLoss <= 10000000
+        && data.targetPrice is number && data.targetPrice > 0 && data.targetPrice <= 10000000
+        && (data.exitPrice == null || (data.exitPrice is number && data.exitPrice > 0 && data.exitPrice <= 10000000))
+        && data.quantity is number && data.quantity > 0 && data.quantity <= 10000000
+        && data.status in ['OPEN', 'CLOSED']
+        && data.realizedPnl is number && data.realizedPnl >= -1000000000 && data.realizedPnl <= 1000000000
+        && data.rMultiple is number && data.rMultiple >= -100 && data.rMultiple <= 100
+        && data.entryDate is string && data.entryDate.size() >= 10 && data.entryDate.size() <= 20 && data.entryDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.exitDate is string && data.exitDate.size() <= 20
+        && data.thesis is string && data.thesis.size() <= 600
+        && data.lesson is string && data.lesson.size() <= 600
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // User Holdings Collection
     match /users/{userId}/holdings/{holdingId} {
       allow get: if isVerifiedOwner(userId) && isValidId(holdingId) && existing().userId == request.auth.uid;
@@ -404,6 +510,104 @@ service cloud.firestore {
       allow update: if false;
 
       allow delete: if isVerifiedOwner(userId) && isValidId(runId) && existing().userId == request.auth.uid;
+    }
+
+    // User Dynamic & Custom Mutual Fund SIP Baskets Collection
+    match /users/{userId}/sipBaskets/{basketId} {
+      allow get: if isVerifiedOwner(userId) && isValidId(basketId) && existing().userId == request.auth.uid;
+      allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(basketId)
+        && isValidSipBasket(incoming())
+        && incoming().id == basketId
+        && incoming().userId == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(basketId)
+        && isValidSipBasket(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'investmentMode', 'monthlyAmount', 'sipDay',
+          'rebalanceMode', 'status', 'sleeves', 'lastRebalancedRegime',
+          'lastRebalancedDate', 'updatedAt'
+        ])
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().templateId == existing().templateId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedOwner(userId) && isValidId(basketId) && existing().userId == request.auth.uid;
+    }
+
+    // User Bookmarked Order Block Setups Collection
+    match /users/{userId}/obSetups/{setupId} {
+      allow get: if isVerifiedOwner(userId) && isValidId(setupId) && existing().userId == request.auth.uid;
+      allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(setupId)
+        && isValidObSetup(incoming())
+        && incoming().id == setupId
+        && incoming().userId == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(setupId)
+        && isValidObSetup(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'notes', 'entryPrice', 'stopLoss', 'targetPrice',
+          'riskReward', 'setupTag', 'updatedAt'
+        ])
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().symbol == existing().symbol
+        && incoming().timeframe == existing().timeframe
+        && incoming().bias == existing().bias
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedOwner(userId) && isValidId(setupId) && existing().userId == request.auth.uid;
+    }
+
+    // User SMC Trade Journal Collection
+    match /users/{userId}/obJournal/{entryId} {
+      allow get: if isVerifiedOwner(userId) && isValidId(entryId) && existing().userId == request.auth.uid;
+      allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(entryId)
+        && isValidObJournalEntry(incoming())
+        && incoming().id == entryId
+        && incoming().userId == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(entryId)
+        && isValidObJournalEntry(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'entryPrice', 'stopLoss', 'targetPrice', 'exitPrice', 'quantity',
+          'status', 'realizedPnl', 'rMultiple', 'exitDate', 'thesis',
+          'lesson', 'updatedAt'
+        ])
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().symbol == existing().symbol
+        && incoming().direction == existing().direction
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedOwner(userId) && isValidId(entryId) && existing().userId == request.auth.uid;
     }
   }
 }

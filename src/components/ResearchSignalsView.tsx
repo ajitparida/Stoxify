@@ -4,6 +4,9 @@ import type { Exchange, LiveResearchSignal } from '../types/market';
 import type { ChartOverlayLevels } from './MarketChartTerminal';
 import { formatINR, formatPercent } from '../utils/portfolioAnalytics';
 import { ConfidenceBreakdownBar, EarningsRiskTag } from './ConfidenceBreakdownBar';
+import { useExperienceMode } from '../contexts/ExperienceModeContext';
+import { buildSignalBeginnerStory } from '../utils/beginnerIntelligence';
+import { TermExplainer } from './TermExplainer';
 
 interface ResearchSignalsViewProps {
   onInspectSignalChart: (symbol: string, levels: ChartOverlayLevels) => void;
@@ -23,6 +26,7 @@ export function ResearchSignalsView({
   onInspectSignalChart,
   onLogSignalPosition,
 }: ResearchSignalsViewProps) {
+  const { isBeginner } = useExperienceMode();
   const [signals, setSignals] = useState<LiveResearchSignal[]>([]);
   const [loading, setLoading] = useState(true);
   const [segment, setSegment] = useState<(typeof SEGMENTS)[number]>('All');
@@ -53,10 +57,12 @@ export function ResearchSignalsView({
       <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-base font-bold text-slate-900">
-            Evidence-Backed Research Signal Cards
+            {isBeginner ? 'Guided Stock Trade Ideas' : 'Evidence-Backed Research Signal Cards'}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Live NSE/BSE setups scored with calibrated 4-pillar Confidence (0–100%), live Yahoo Finance fundamentals, and 24-month walk-forward 1M/3M historical win rates (educational research model, not SEBI investment advice).
+            {isBeginner
+              ? 'Each card includes a plain-English plan, a Profit Goal, a Safety Stop, and past winning % from real historical tests (educational model, not investment advice).'
+              : 'Live NSE/BSE setups scored with calibrated 4-pillar Confidence (0–100%), live Yahoo Finance fundamentals, and 24-month walk-forward 1M/3M historical win rates (educational research model, not SEBI investment advice).'}
           </p>
         </div>
 
@@ -157,14 +163,20 @@ export function ResearchSignalsView({
                   {sig.walkForward && sig.walkForward.sampleCount > 0 && (
                     <div className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 rounded-lg text-[11px] font-mono-tabular">
                       <div>
-                        <span className="text-slate-500">1M Win </span>
+                        <span className="text-slate-500 font-sans">
+                          <TermExplainer
+                            term="win_rate"
+                            customBeginnerLabel="1M Win"
+                            customProLabel="1M Win"
+                          />{' '}
+                        </span>
                         <span className="font-semibold text-slate-900">
                           {sig.walkForward.winRate1M !== null
                             ? `${sig.walkForward.winRate1M.toFixed(0)}%`
                             : '—'}
                         </span>
                         <span className="text-slate-300 mx-1.5">·</span>
-                        <span className="text-slate-500">3M Win </span>
+                        <span className="text-slate-500 font-sans">3M Win </span>
                         <span className="font-semibold text-slate-900">
                           {sig.walkForward.winRate3M !== null
                             ? `${sig.walkForward.winRate3M.toFixed(0)}%`
@@ -211,19 +223,25 @@ export function ResearchSignalsView({
                   {/* Entry / Target / Stop-Loss Matrix */}
                   <div className="grid grid-cols-3 gap-2 text-xs">
                     <div className="border border-slate-200 rounded-lg p-2.5">
-                      <div className="text-[11px] text-slate-500">Entry Zone</div>
+                      <div className="text-[11px] text-slate-500">
+                        {isBeginner ? 'Buy Zone' : 'Entry Zone'}
+                      </div>
                       <div className="font-mono-tabular font-semibold text-slate-900 mt-0.5">
                         ₹{Math.round(sig.entryLow)}–{Math.round(sig.entryHigh)}
                       </div>
                     </div>
                     <div className="border border-slate-200 rounded-lg p-2.5">
-                      <div className="text-[11px] text-slate-500">Target</div>
+                      <div className="text-[11px] text-slate-500">
+                        {isBeginner ? 'Profit Goal' : 'Target'}
+                      </div>
                       <div className="font-mono-tabular font-semibold text-green-700 mt-0.5">
                         {formatINR(sig.targetPrice)}
                       </div>
                     </div>
                     <div className="border border-slate-200 rounded-lg p-2.5">
-                      <div className="text-[11px] text-slate-500">Stop-Loss</div>
+                      <div className="text-[11px] text-slate-500">
+                        {isBeginner ? 'Safety Stop' : 'Stop-Loss'}
+                      </div>
                       <div className="font-mono-tabular font-semibold text-red-700 mt-0.5">
                         {formatINR(sig.stopLoss)}
                       </div>
@@ -233,8 +251,8 @@ export function ResearchSignalsView({
                   {/* Stop-Loss to Target Progress Bar */}
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono-tabular">
-                      <span>SL {formatINR(sig.stopLoss)}</span>
-                      <span>Target {formatINR(sig.targetPrice)}</span>
+                      <span>{isBeginner ? 'Safety' : 'SL'} {formatINR(sig.stopLoss)}</span>
+                      <span>{isBeginner ? 'Goal' : 'Target'} {formatINR(sig.targetPrice)}</span>
                     </div>
                     <div className="h-1.5 bg-slate-100 rounded-xs overflow-hidden">
                       <div
@@ -244,7 +262,21 @@ export function ResearchSignalsView({
                     </div>
                   </div>
 
-                  <p className="text-xs text-slate-600 leading-relaxed">{sig.rationale}</p>
+                  {isBeginner ? (
+                    <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-lg space-y-1">
+                      <div className="text-[11px] font-semibold text-slate-900">
+                        Plain-English Plan
+                      </div>
+                      <p className="text-xs text-slate-700 leading-relaxed">
+                        {buildSignalBeginnerStory(sig)}
+                      </p>
+                      <p className="text-[11px] text-slate-500 leading-relaxed pt-1 border-t border-slate-200/70">
+                        {sig.rationale}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-600 leading-relaxed">{sig.rationale}</p>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2 pt-2 border-t border-slate-100">

@@ -543,6 +543,186 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SipBasket": {
+      "title": "SipBasket",
+      "description": "A user-configured dynamic or custom mutual fund SIP basket plan with target sleeve weights and monthly rebalance tracking",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "templateId": {
+          "type": "string",
+          "enum": ["long_term", "mid_term", "short_term", "custom"]
+        },
+        "investmentMode": {
+          "type": "string",
+          "enum": ["SIP", "LUMPSUM"]
+        },
+        "monthlyAmount": {
+          "type": "number"
+        },
+        "sipDay": {
+          "type": "number"
+        },
+        "rebalanceMode": {
+          "type": "string",
+          "enum": ["DYNAMIC_MONTHLY", "STATIC"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "PAUSED"]
+        },
+        "sleeves": {
+          "type": "array",
+          "description": "Bounded list (1 to 8) of AMFI fund sleeves and target allocation percentages"
+        },
+        "lastRebalancedRegime": {
+          "type": "string",
+          "enum": ["BULL", "SIDEWAYS", "DEFENSIVE"]
+        },
+        "lastRebalancedDate": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "name",
+        "templateId",
+        "investmentMode",
+        "monthlyAmount",
+        "sipDay",
+        "rebalanceMode",
+        "status",
+        "sleeves",
+        "lastRebalancedRegime",
+        "lastRebalancedDate",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderBlockSetup": {
+      "title": "Order Block Setup",
+      "description": "Bookmarked Smart Money Concepts Order Block zone setup with entry, invalidation stop-loss, and liquidity target.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "symbol": { "type": "string", "maxLength": 32, "pattern": "^[A-Z0-9^._&\\-]+$" },
+        "ticker": { "type": "string", "maxLength": 24 },
+        "companyName": { "type": "string", "maxLength": 120 },
+        "sector": { "type": "string", "maxLength": 60 },
+        "timeframe": { "type": "string", "enum": ["5m", "15m", "1h", "1d"] },
+        "bias": { "type": "string", "enum": ["BULLISH", "BEARISH"] },
+        "zoneLow": { "type": "number" },
+        "zoneHigh": { "type": "number" },
+        "entryPrice": { "type": "number" },
+        "stopLoss": { "type": "number" },
+        "targetPrice": { "type": "number" },
+        "riskReward": { "type": "number" },
+        "setupTag": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["WATCHING", "TRIGGERED", "COMPLETED", "INVALIDATED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "userId",
+        "symbol",
+        "ticker",
+        "companyName",
+        "sector",
+        "timeframe",
+        "bias",
+        "zoneLow",
+        "zoneHigh",
+        "entryPrice",
+        "stopLoss",
+        "targetPrice",
+        "riskReward",
+        "setupTag",
+        "notes",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderBlockJournalEntry": {
+      "title": "SMC Trade Journal Entry",
+      "description": "Logged trade linked to an Order Block or Liquidity Sweep setup with realized P&L, R-multiple, thesis, and post-trade lesson.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "symbol": { "type": "string", "maxLength": 32, "pattern": "^[A-Z0-9^._&\\-]+$" },
+        "ticker": { "type": "string", "maxLength": 24 },
+        "companyName": { "type": "string", "maxLength": 120 },
+        "direction": { "type": "string", "enum": ["LONG", "SHORT"] },
+        "timeframe": { "type": "string", "enum": ["5m", "15m", "1h", "1d"] },
+        "setupType": { "type": "string", "enum": ["BULLISH_OB", "BEARISH_OB", "LIQUIDITY_SWEEP", "FVG_BOS"] },
+        "entryPrice": { "type": "number" },
+        "stopLoss": { "type": "number" },
+        "targetPrice": { "type": "number" },
+        "exitPrice": { "type": "number" },
+        "quantity": { "type": "number" },
+        "status": { "type": "string", "enum": ["OPEN", "CLOSED"] },
+        "realizedPnl": { "type": "number" },
+        "rMultiple": { "type": "number" },
+        "entryDate": { "type": "string", "maxLength": 20, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "exitDate": { "type": "string", "maxLength": 20 },
+        "thesis": { "type": "string", "maxLength": 600 },
+        "lesson": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "userId",
+        "symbol",
+        "ticker",
+        "companyName",
+        "direction",
+        "timeframe",
+        "setupType",
+        "entryPrice",
+        "stopLoss",
+        "targetPrice",
+        "exitPrice",
+        "quantity",
+        "status",
+        "realizedPnl",
+        "rMultiple",
+        "entryDate",
+        "exitDate",
+        "thesis",
+        "lesson",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -569,6 +749,18 @@
     "/users/{userId}/backtestRuns/{runId}": {
       "schema": { "$ref": "#/entities/BacktestRun" },
       "description": "User-scoped immutable 10-year historical backtesting and calibration snapshots"
+    },
+    "/users/{userId}/sipBaskets/{basketId}": {
+      "schema": { "$ref": "#/entities/SipBasket" },
+      "description": "User-scoped dynamic and custom mutual fund SIP basket plans"
+    },
+    "/users/{userId}/obSetups/{setupId}": {
+      "schema": { "$ref": "#/entities/OrderBlockSetup" },
+      "description": "User-scoped bookmarked Order Block and liquidity trap setups"
+    },
+    "/users/{userId}/obJournal/{entryId}": {
+      "schema": { "$ref": "#/entities/OrderBlockJournalEntry" },
+      "description": "User-scoped SMC trade journal entries and setup performance tracking"
     }
   }
 }

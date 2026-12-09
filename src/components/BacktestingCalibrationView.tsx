@@ -47,6 +47,8 @@ import type {
 } from '../types/market';
 import type { ChartOverlayLevels } from './MarketChartTerminal';
 import { formatINR, formatPercent } from '../utils/portfolioAnalytics';
+import { useExperienceMode } from '../contexts/ExperienceModeContext';
+import { TermExplainer } from './TermExplainer';
 
 export type BacktestSubTab = 'overview' | 'scorecard' | 'calibration' | 'signals';
 
@@ -195,6 +197,7 @@ export function BacktestingCalibrationView({
   onDeleteRun,
   onInspectChart,
 }: BacktestingCalibrationViewProps) {
+  const { isBeginner, openLearnGuide } = useExperienceMode();
   const [subTab, setSubTab] = useState<BacktestSubTab>('overview');
   const [universeMode, setUniverseMode] = useState<BacktestUniverseMode>('portfolio_plus_flagship');
   const [costBps, setCostBps] = useState<number>(15);
@@ -646,12 +649,34 @@ export function BacktestingCalibrationView({
             <div className="flex items-center gap-2">
               <FlaskConical className="w-4 h-4 text-blue-700 shrink-0" />
               <h2 className="text-base font-bold text-slate-900 tracking-tight">
-                10-Year Historical Backtesting &amp; Confidence Calibration
+                {isBeginner
+                  ? '10-Year Real-World Past Test & Score Check'
+                  : '10-Year Historical Backtesting & Confidence Calibration'}
               </h2>
             </div>
-            <p className="text-xs text-slate-500 max-w-3xl leading-relaxed">
-              Point-in-time NSE walk-forward evaluation (<span className="font-mono-tabular font-medium text-slate-700">TECH_RECONSTRUCTED_V1</span>): 200-DMA warm-up, <span className="font-mono-tabular">T+1</span> open fills, conservative <span className="font-mono-tabular">STOP_FIRST</span> same-bar tie-breaking, dividend-adjusted Total Return, and out-of-sample isotonic calibration (<span className="font-mono-tabular">2024–2026</span>).
-            </p>
+            {isBeginner ? (
+              <p className="text-xs text-slate-600 max-w-3xl leading-relaxed">
+                This runs a{' '}
+                <TermExplainer
+                  term="walk_forward"
+                  customBeginnerLabel="Real-World Past Test"
+                  customProLabel="Walk-Forward Backtest"
+                />{' '}
+                across 10 years of NSE prices (including brokerage &amp; dividends) so you can verify
+                how often Stoxify signals actually worked before trusting them.{' '}
+                <button
+                  type="button"
+                  onClick={() => openLearnGuide('risk_reward')}
+                  className="text-blue-700 hover:underline font-medium"
+                >
+                  Open Risk &amp; Stats Guide →
+                </button>
+              </p>
+            ) : (
+              <p className="text-xs text-slate-500 max-w-3xl leading-relaxed">
+                Point-in-time NSE walk-forward evaluation (<span className="font-mono-tabular font-medium text-slate-700">TECH_RECONSTRUCTED_V1</span>): 200-DMA warm-up, <span className="font-mono-tabular">T+1</span> open fills, conservative <span className="font-mono-tabular">STOP_FIRST</span> same-bar tie-breaking, dividend-adjusted Total Return, and out-of-sample isotonic calibration (<span className="font-mono-tabular">2024–2026</span>).
+              </p>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -915,7 +940,11 @@ export function BacktestingCalibrationView({
 
                 <div className="bg-white border border-slate-200 rounded-xl p-4">
                   <div className="text-xs font-medium text-slate-500">
-                    Max Drawdown vs Nifty 50
+                    <TermExplainer
+                      term="max_drawdown"
+                      customBeginnerLabel="Worst Drop vs Nifty 50"
+                      customProLabel="Max Drawdown vs Nifty 50"
+                    />
                   </div>
                   <div className="flex items-baseline gap-2 mt-1.5">
                     <span className="text-2xl font-bold font-mono-tabular text-red-700">
@@ -932,7 +961,11 @@ export function BacktestingCalibrationView({
 
                 <div className="bg-white border border-slate-200 rounded-xl p-4">
                   <div className="text-xs font-medium text-slate-500">
-                    Risk-Adjusted Edge (Sharpe / PF)
+                    <TermExplainer
+                      term="sharpe"
+                      customBeginnerLabel="Return Smoothness (Sharpe)"
+                      customProLabel="Risk-Adjusted Edge (Sharpe / PF)"
+                    />
                   </div>
                   <div className="flex items-baseline gap-2 mt-1.5">
                     <span className="text-2xl font-bold font-mono-tabular text-slate-900">
@@ -951,7 +984,12 @@ export function BacktestingCalibrationView({
 
                 <div className="bg-white border border-slate-200 rounded-xl p-4">
                   <div className="text-xs font-medium text-slate-500">
-                    {selectedHorizonSummary?.horizonLabel ?? '3M'} BUY Win Rate &amp; Total Return
+                    <TermExplainer
+                      term="win_rate"
+                      customBeginnerLabel={`${selectedHorizonSummary?.horizonLabel ?? '3M'} Winning Trade %`}
+                      customProLabel={`${selectedHorizonSummary?.horizonLabel ?? '3M'} BUY Win Rate & Total Return`}
+                      align="right"
+                    />
                   </div>
                   <div className="flex items-baseline gap-2 mt-1.5">
                     <span className="text-2xl font-bold font-mono-tabular text-green-700">

@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   Activity,
+  BookOpen,
   Bot,
   Briefcase,
   CandlestickChart,
   Compass,
+  Crosshair,
   FlaskConical,
   Layers,
   LayoutDashboard,
@@ -28,10 +30,16 @@ import {
   createAlgoStrategy,
   createHolding,
   createMutualFundHolding,
+  createObJournalEntry,
+  createObSetup,
+  createSipBasket,
   deleteAlgoStrategy,
   deleteBacktestRun,
   deleteHolding,
   deleteMutualFundHolding,
+  deleteObJournalEntry,
+  deleteObSetup,
+  deleteSipBasket,
   removeWatchlistItem,
   saveBacktestRun,
   signInWithGoogle,
@@ -41,11 +49,17 @@ import {
   subscribeBacktestRuns,
   subscribeHoldings,
   subscribeMutualFunds,
+  subscribeObJournal,
+  subscribeObSetups,
+  subscribeSipBaskets,
   subscribeWatchlist,
   updateAlgoStrategy,
   updateAlgoStrategyStatus,
   updateHolding,
   updateMutualFundHolding,
+  updateObJournalEntry,
+  updateObSetup,
+  updateSipBasket,
   upsertWatchlistItem,
 } from './firebase';
 import { AddHoldingModal } from './components/AddHoldingModal';
@@ -58,9 +72,13 @@ import { MarketChartTerminal, type ChartOverlayLevels } from './components/Marke
 import { MarketDiscoveryHub, type DiscoverySubTab } from './components/MarketDiscoveryHub';
 import { MfImportModal } from './components/MfImportModal';
 import { MutualFundsView } from './components/MutualFundsView';
+import { OrderBlockTerminalView } from './components/OrderBlockTerminalView';
 import { OverviewDashboardView } from './components/OverviewDashboardView';
 import { PortfolioView } from './components/PortfolioView';
 import { ScreenshotImportModal } from './components/ScreenshotImportModal';
+import { VisualLearnGuideDrawer } from './components/VisualLearnGuideDrawer';
+import { useExperienceMode } from './contexts/ExperienceModeContext';
+import type { LearnChapterId } from './utils/beginnerIntelligence';
 import type {
   AlgoOrderDraft,
   AlgoOrderRecord,
@@ -68,6 +86,7 @@ import type {
   AlgoStrategyDraft,
   AlgoStrategyRecord,
   AlgoStrategyStatus,
+  AlgoTimeframe,
   BacktestRunFirestoreRecord,
   BacktestRunResult,
   CapitalRotationResponse,
@@ -76,14 +95,24 @@ import type {
   HoldingSource,
   MarketQuote,
   MfAiSwitchAdviceResponse,
+  MfBasketRebalanceMode,
+  MfBasketTemplateId,
   MfHoldingSource,
+  MfMarketRegime,
   MfOptionType,
   MfPlanType,
   MutualFundAnalysisResponse,
   MutualFundHoldingRecord,
+  ObJournalEntryRecord,
+  ObJournalSetupType,
+  ObSetupStatus,
+  ObTimeframe,
   PaperPositionSnapshot,
   PortfolioAnalysisResponse,
   RotationReplacementPick,
+  SavedObSetupRecord,
+  SavedSipBasketRecord,
+  SavedSipBasketSleeve,
   WatchlistRecord,
 } from './types/market';
 import {
@@ -102,6 +131,7 @@ type WorkspaceTab =
   | 'mutualFunds'
   | 'diagnostics'
   | 'discovery'
+  | 'orderBlocks'
   | 'charts'
   | 'backtesting'
   | 'algo';
@@ -126,6 +156,7 @@ const NAV_GROUPS: Array<{
     groupLabel: 'Market Intelligence',
     items: [
       { key: 'discovery', label: 'Market Discovery', icon: Compass },
+      { key: 'orderBlocks', label: 'Smart Money Zones', icon: Crosshair },
       { key: 'charts', label: 'Live Charts', icon: CandlestickChart },
       { key: 'backtesting', label: 'Backtesting & Calibration', icon: FlaskConical },
     ],
@@ -155,10 +186,15 @@ function formatApiError(rawMsg: string, fallback: string): string {
 }
 
 export default function App() {
+  const { mode, isBeginner, setMode, openLearnGuide } = useExperienceMode();
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('overview');
   const [discoverySubTab, setDiscoverySubTab] = useState<DiscoverySubTab>('screener');
   const [diagnosticsSubTab, setDiagnosticsSubTab] = useState<DiagnosticsSubTab>('audit');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [obLearnFilterPreset, setObLearnFilterPreset] = useState<{
+    filter: 'all' | 'in_zone' | 'near_zone' | 'trap' | 'bos';
+    nonce: number;
+  } | null>(null);
 
   // Auth & Firestore Cloud State
   const [user, setUser] = useState<User | null>(null);
@@ -169,12 +205,18 @@ export default function App() {
   const [cloudAlgoStrategies, setCloudAlgoStrategies] = useState<AlgoStrategyRecord[]>([]);
   const [cloudAlgoOrders, setCloudAlgoOrders] = useState<AlgoOrderRecord[]>([]);
   const [cloudBacktestRuns, setCloudBacktestRuns] = useState<BacktestRunFirestoreRecord[]>([]);
+  const [cloudSipBaskets, setCloudSipBaskets] = useState<SavedSipBasketRecord[]>([]);
+  const [cloudObSetups, setCloudObSetups] = useState<SavedObSetupRecord[]>([]);
+  const [cloudObJournal, setCloudObJournal] = useState<ObJournalEntryRecord[]>([]);
   const [guestHoldings, setGuestHoldings] = useState<HoldingRecord[]>([]);
   const [guestWatchlist, setGuestWatchlist] = useState<string[]>(DEFAULT_WATCHLIST_SYMBOLS);
   const [guestMutualFunds, setGuestMutualFunds] = useState<MutualFundHoldingRecord[]>([]);
   const [guestAlgoStrategies, setGuestAlgoStrategies] = useState<AlgoStrategyRecord[]>([]);
   const [guestAlgoOrders, setGuestAlgoOrders] = useState<AlgoOrderRecord[]>([]);
   const [guestBacktestRuns, setGuestBacktestRuns] = useState<BacktestRunFirestoreRecord[]>([]);
+  const [guestSipBaskets, setGuestSipBaskets] = useState<SavedSipBasketRecord[]>([]);
+  const [guestObSetups, setGuestObSetups] = useState<SavedObSetupRecord[]>([]);
+  const [guestObJournal, setGuestObJournal] = useState<ObJournalEntryRecord[]>([]);
   const [backtestSymbolFilter, setBacktestSymbolFilter] = useState<string | null>(null);
   const [paperEvalResult, setPaperEvalResult] = useState<AlgoPaperEvaluateResponse | null>(null);
   const [paperEvalLoading, setPaperEvalLoading] = useState(false);
@@ -260,6 +302,9 @@ export default function App() {
       setCloudAlgoStrategies([]);
       setCloudAlgoOrders([]);
       setCloudBacktestRuns([]);
+      setCloudSipBaskets([]);
+      setCloudObSetups([]);
+      setCloudObJournal([]);
       return;
     }
 
@@ -317,6 +362,33 @@ export default function App() {
       }
     );
 
+    const unsubSipBaskets = subscribeSipBaskets(
+      user.uid,
+      (items) => setCloudSipBaskets(items),
+      (err) => {
+        console.error(err);
+        showToast('Unable to sync saved SIP baskets.', 'error');
+      }
+    );
+
+    const unsubObSetups = subscribeObSetups(
+      user.uid,
+      (items) => setCloudObSetups(items),
+      (err) => {
+        console.error(err);
+        showToast('Unable to sync saved Order Block setups.', 'error');
+      }
+    );
+
+    const unsubObJournal = subscribeObJournal(
+      user.uid,
+      (items) => setCloudObJournal(items),
+      (err) => {
+        console.error(err);
+        showToast('Unable to sync SMC trade journal.', 'error');
+      }
+    );
+
     return () => {
       unsubHoldings();
       unsubWatchlist();
@@ -324,6 +396,9 @@ export default function App() {
       unsubAlgoStrategies();
       unsubAlgoOrders();
       unsubBacktestRuns();
+      unsubSipBaskets();
+      unsubObSetups();
+      unsubObJournal();
     };
   }, [authReady, user, showToast]);
 
@@ -332,6 +407,9 @@ export default function App() {
   const activeAlgoStrategies = user ? cloudAlgoStrategies : guestAlgoStrategies;
   const activeAlgoOrders = user ? cloudAlgoOrders : guestAlgoOrders;
   const activeBacktestRuns = user ? cloudBacktestRuns : guestBacktestRuns;
+  const activeSipBaskets = user ? cloudSipBaskets : guestSipBaskets;
+  const activeObSetups = user ? cloudObSetups : guestObSetups;
+  const activeObJournal = user ? cloudObJournal : guestObJournal;
 
   const openBacktestingForSymbol = useCallback((symbol: string) => {
     setBacktestSymbolFilter(symbol);
@@ -1019,6 +1097,472 @@ export default function App() {
     }
   };
 
+  const handleSaveSipBasket = async (input: {
+    id?: string;
+    name: string;
+    templateId: MfBasketTemplateId;
+    investmentMode: 'SIP' | 'LUMPSUM';
+    monthlyAmount: number;
+    sipDay: number;
+    rebalanceMode: MfBasketRebalanceMode;
+    status?: 'ACTIVE' | 'PAUSED';
+    sleeves: SavedSipBasketSleeve[];
+    lastRebalancedRegime: MfMarketRegime;
+    lastRebalancedDate: string;
+  }) => {
+    if (user) {
+      try {
+        if (input.id) {
+          await updateSipBasket(user.uid, input.id, {
+            name: input.name,
+            investmentMode: input.investmentMode,
+            monthlyAmount: input.monthlyAmount,
+            sipDay: input.sipDay,
+            rebalanceMode: input.rebalanceMode,
+            status: input.status,
+            sleeves: input.sleeves,
+            lastRebalancedRegime: input.lastRebalancedRegime,
+            lastRebalancedDate: input.lastRebalancedDate,
+          });
+          showToast(`Updated "${input.name}" in your cloud workspace.`);
+        } else {
+          await createSipBasket(user.uid, input);
+          showToast(`Saved "${input.name}" SIP basket to your cloud workspace.`);
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Unable to save SIP basket.', 'error');
+        throw err;
+      }
+    } else {
+      if (input.id) {
+        setGuestSipBaskets((prev) =>
+          prev.map((b) =>
+            b.id === input.id
+              ? {
+                  ...b,
+                  name: input.name,
+                  investmentMode: input.investmentMode,
+                  monthlyAmount: input.monthlyAmount,
+                  sipDay: input.sipDay,
+                  rebalanceMode: input.rebalanceMode,
+                  status: input.status ?? b.status,
+                  sleeves: input.sleeves,
+                  lastRebalancedRegime: input.lastRebalancedRegime,
+                  lastRebalancedDate: input.lastRebalancedDate,
+                }
+              : b
+          )
+        );
+        showToast(`Updated "${input.name}" in active session.`);
+      } else {
+        const record: SavedSipBasketRecord = {
+          id: `sip_${input.templateId}_${Date.now()}`,
+          userId: 'guest',
+          name: input.name,
+          templateId: input.templateId,
+          investmentMode: input.investmentMode,
+          monthlyAmount: input.monthlyAmount,
+          sipDay: input.sipDay,
+          rebalanceMode: input.rebalanceMode,
+          status: input.status ?? 'ACTIVE',
+          sleeves: input.sleeves,
+          lastRebalancedRegime: input.lastRebalancedRegime,
+          lastRebalancedDate: input.lastRebalancedDate,
+        };
+        setGuestSipBaskets((prev) => [record, ...prev]);
+        showToast(`Saved "${input.name}" SIP basket in active session.`);
+      }
+    }
+  };
+
+  const handleUpdateSipBasket = async (
+    basketId: string,
+    patch: {
+      status?: 'ACTIVE' | 'PAUSED';
+      sleeves?: SavedSipBasketSleeve[];
+      lastRebalancedRegime?: MfMarketRegime;
+      lastRebalancedDate?: string;
+      monthlyAmount?: number;
+      sipDay?: number;
+    }
+  ) => {
+    if (user) {
+      try {
+        await updateSipBasket(user.uid, basketId, patch);
+        showToast('SIP basket plan updated.');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Unable to update SIP basket.', 'error');
+        throw err;
+      }
+    } else {
+      setGuestSipBaskets((prev) =>
+        prev.map((b) => (b.id === basketId ? { ...b, ...patch } : b))
+      );
+      showToast('SIP basket plan updated.');
+    }
+  };
+
+  const handleDeleteSipBasket = async (basketId: string) => {
+    if (user) {
+      try {
+        await deleteSipBasket(user.uid, basketId);
+        showToast('SIP basket deleted from cloud workspace.');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Unable to delete SIP basket.', 'error');
+        throw err;
+      }
+    } else {
+      setGuestSipBaskets((prev) => prev.filter((b) => b.id !== basketId));
+      showToast('SIP basket removed from session.');
+    }
+  };
+
+  const handleAddBasketToMutualFunds = async (
+    items: Array<{
+      schemeCode: string;
+      schemeName: string;
+      fundHouse: string;
+      category: string;
+      units: number;
+      avgNav: number;
+      purchaseDate: string;
+      isSip: boolean;
+      monthlySipAmount: number;
+    }>
+  ) => {
+    if (items.length === 0) return;
+    const rows = items.map((item) => ({
+      schemeCode: item.schemeCode,
+      schemeName: item.schemeName,
+      fundHouse: item.fundHouse,
+      category: item.category,
+      planType: 'Direct' as MfPlanType,
+      optionType: 'Growth' as MfOptionType,
+      units: item.units,
+      avgNav: item.avgNav,
+      purchaseDate: item.purchaseDate,
+      isSip: item.isSip,
+      monthlySipAmount: item.monthlySipAmount,
+      folioNumber: '',
+      source: 'manual' as MfHoldingSource,
+    }));
+
+    if (user) {
+      try {
+        await batchCreateMutualFundHoldings(user.uid, rows);
+        showToast(`Added ${rows.length} basket funds to Mutual Funds Pro at live AMFI NAVs.`);
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Unable to add basket funds to Mutual Funds Pro.',
+          'error'
+        );
+        throw err;
+      }
+    } else {
+      const mapped: MutualFundHoldingRecord[] = rows.map((r, i) => ({
+        ...r,
+        id: `mf_basket_${Date.now()}_${i}`,
+        userId: 'guest',
+      }));
+      setGuestMutualFunds((prev) => [...mapped, ...prev]);
+      showToast(`Added ${rows.length} basket funds to Mutual Funds Pro.`);
+    }
+  };
+
+  const handleSaveObSetup = async (input: {
+    symbol: string;
+    ticker: string;
+    companyName: string;
+    sector: string;
+    timeframe: ObTimeframe;
+    bias: 'BULLISH' | 'BEARISH';
+    zoneLow: number;
+    zoneHigh: number;
+    entryPrice: number;
+    stopLoss: number;
+    targetPrice: number;
+    riskReward: number;
+    setupTag: string;
+    notes?: string;
+  }) => {
+    if (user) {
+      try {
+        await createObSetup(user.uid, input);
+        showToast(`Bookmarked ${input.ticker} (${input.timeframe}) setup to cloud watchbook.`);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Unable to save setup.', 'error');
+        throw err;
+      }
+    } else {
+      const rec: SavedObSetupRecord = {
+        id: `obs_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        userId: 'guest',
+        ...input,
+        notes: input.notes || '',
+        status: 'WATCHING',
+      };
+      setGuestObSetups((prev) => [rec, ...prev]);
+      showToast(`Bookmarked ${input.ticker} (${input.timeframe}) setup in session.`);
+    }
+  };
+
+  const handleUpdateObSetup = async (
+    setupId: string,
+    patch: { status?: ObSetupStatus; notes?: string }
+  ) => {
+    if (user) {
+      try {
+        await updateObSetup(user.uid, setupId, patch);
+        showToast('Setup status updated.');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Unable to update setup.', 'error');
+        throw err;
+      }
+    } else {
+      setGuestObSetups((prev) => prev.map((s) => (s.id === setupId ? { ...s, ...patch } : s)));
+      showToast('Setup status updated.');
+    }
+  };
+
+  const handleDeleteObSetup = async (setupId: string) => {
+    if (user) {
+      try {
+        await deleteObSetup(user.uid, setupId);
+        showToast('Removed setup from cloud watchbook.');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Unable to delete setup.', 'error');
+        throw err;
+      }
+    } else {
+      setGuestObSetups((prev) => prev.filter((s) => s.id !== setupId));
+      showToast('Removed setup from session.');
+    }
+  };
+
+  const handleSaveObJournalEntry = async (input: {
+    id?: string;
+    symbol: string;
+    ticker: string;
+    companyName: string;
+    direction: 'LONG' | 'SHORT';
+    timeframe: ObTimeframe;
+    setupType: ObJournalSetupType;
+    entryPrice: number;
+    stopLoss: number;
+    targetPrice: number;
+    exitPrice: number | null;
+    quantity: number;
+    status: 'OPEN' | 'CLOSED';
+    realizedPnl: number;
+    rMultiple: number;
+    entryDate: string;
+    exitDate?: string;
+    thesis?: string;
+    lesson?: string;
+  }) => {
+    if (user) {
+      try {
+        if (input.id) {
+          await updateObJournalEntry(user.uid, input.id, {
+            entryPrice: input.entryPrice,
+            stopLoss: input.stopLoss,
+            targetPrice: input.targetPrice,
+            exitPrice: input.exitPrice,
+            quantity: input.quantity,
+            status: input.status,
+            realizedPnl: input.realizedPnl,
+            rMultiple: input.rMultiple,
+            exitDate: input.exitDate,
+            thesis: input.thesis,
+            lesson: input.lesson,
+          });
+          showToast(`Updated ${input.ticker} SMC journal entry.`);
+        } else {
+          await createObJournalEntry(user.uid, input);
+          showToast(`Logged ${input.ticker} trade to cloud SMC journal.`);
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Unable to save journal entry.', 'error');
+        throw err;
+      }
+    } else {
+      if (input.id) {
+        setGuestObJournal((prev) =>
+          prev.map((j) =>
+            j.id === input.id
+              ? {
+                  ...j,
+                  entryPrice: input.entryPrice,
+                  stopLoss: input.stopLoss,
+                  targetPrice: input.targetPrice,
+                  exitPrice: input.exitPrice,
+                  quantity: input.quantity,
+                  status: input.status,
+                  realizedPnl: input.realizedPnl,
+                  rMultiple: input.rMultiple,
+                  exitDate: input.exitDate || '',
+                  thesis: input.thesis || '',
+                  lesson: input.lesson || '',
+                }
+              : j
+          )
+        );
+        showToast(`Updated ${input.ticker} journal entry.`);
+      } else {
+        const rec: ObJournalEntryRecord = {
+          id: `obj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          userId: 'guest',
+          symbol: input.symbol,
+          ticker: input.ticker,
+          companyName: input.companyName,
+          direction: input.direction,
+          timeframe: input.timeframe,
+          setupType: input.setupType,
+          entryPrice: input.entryPrice,
+          stopLoss: input.stopLoss,
+          targetPrice: input.targetPrice,
+          exitPrice: input.exitPrice,
+          quantity: input.quantity,
+          status: input.status,
+          realizedPnl: input.realizedPnl,
+          rMultiple: input.rMultiple,
+          entryDate: input.entryDate,
+          exitDate: input.exitDate || '',
+          thesis: input.thesis || '',
+          lesson: input.lesson || '',
+        };
+        setGuestObJournal((prev) => [rec, ...prev]);
+        showToast(`Logged ${input.ticker} trade to session journal.`);
+      }
+    }
+  };
+
+  const handleDeleteObJournalEntry = async (entryId: string) => {
+    if (user) {
+      try {
+        await deleteObJournalEntry(user.uid, entryId);
+        showToast('Journal entry deleted.');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Unable to delete entry.', 'error');
+        throw err;
+      }
+    } else {
+      setGuestObJournal((prev) => prev.filter((j) => j.id !== entryId));
+      showToast('Journal entry removed.');
+    }
+  };
+
+  const handleAddObSymbolToWatchlist = async (
+    symbol: string,
+    companyName: string,
+    sector: string,
+    alertPrice?: number
+  ) => {
+    const exchange: Exchange = symbol.endsWith('.BO') ? 'BSE' : 'NSE';
+    if (user) {
+      await upsertWatchlistItem(user.uid, {
+        symbol,
+        companyName,
+        exchange,
+        sector,
+        targetAlertPrice: alertPrice,
+      });
+      showToast(`Added ${symbol} to cloud watchlist${alertPrice ? ` (OB zone ₹${alertPrice.toFixed(1)})` : ''}.`);
+    } else {
+      setGuestWatchlist((prev) => (prev.includes(symbol) ? prev : [symbol, ...prev]));
+      showToast(`Added ${symbol} to watchlist.`);
+    }
+  };
+
+  const handleSendObSetupToPaperAlgo = async (setup: {
+    symbol: string;
+    ticker: string;
+    companyName: string;
+    timeframe: ObTimeframe;
+    direction: 'LONG' | 'SHORT';
+    entryPrice: number;
+    stopLoss: number;
+    targetPrice: number;
+    setupLabel: string;
+  }) => {
+    const slPct = Math.max(
+      1,
+      Math.min(15, Number(((Math.abs(setup.entryPrice - setup.stopLoss) / Math.max(1, setup.entryPrice)) * 100).toFixed(1)))
+    );
+    const tpPct = Math.max(
+      2,
+      Math.min(35, Number(((Math.abs(setup.targetPrice - setup.entryPrice) / Math.max(1, setup.entryPrice)) * 100).toFixed(1)))
+    );
+    const algoTf: AlgoTimeframe =
+      setup.timeframe === '1d' ? '1y' : setup.timeframe === '1h' ? '6mo' : '1mo';
+
+    const draft: AlgoStrategyDraft = {
+      name: `${setup.ticker} SMC ${setup.direction === 'LONG' ? 'Bull OB' : 'Bear OB'} (${setup.timeframe})`,
+      prompt: `Order Block Terminal handoff for ${setup.ticker} (${setup.setupLabel}). Entry near ₹${setup.entryPrice.toFixed(2)}, Stop-Loss ₹${setup.stopLoss.toFixed(2)} (${slPct}%), Target ₹${setup.targetPrice.toFixed(2)} (${tpPct}%).`,
+      summary: `SMC Order Block retest strategy on ${setup.ticker} (${setup.timeframe}) with ${slPct}% stop-loss and ${tpPct}% take-profit.`,
+      symbols: [setup.symbol],
+      timeframe: algoTf,
+      logicOperator: 'AND',
+      entryConditions:
+        setup.direction === 'LONG'
+          ? [
+              {
+                id: 'ob_cond_1',
+                indicator: 'RSI_14',
+                comparator: 'LTE',
+                threshold: 52,
+                label: 'RSI(14) <= 52 pullback into Bullish OB',
+              },
+              {
+                id: 'ob_cond_2',
+                indicator: 'VOLUME_RATIO',
+                comparator: 'GTE',
+                threshold: 1.15,
+                label: 'Volume >= 1.15x institutional activity',
+              },
+            ]
+          : [
+              {
+                id: 'ob_cond_1',
+                indicator: 'RSI_14',
+                comparator: 'GTE',
+                threshold: 55,
+                label: 'RSI(14) >= 55 retest into Bearish OB',
+              },
+              {
+                id: 'ob_cond_2',
+                indicator: 'VOLUME_RATIO',
+                comparator: 'GTE',
+                threshold: 1.15,
+                label: 'Volume >= 1.15x institutional supply',
+              },
+            ],
+      exitConditions: [
+        {
+          id: 'ob_exit_1',
+          indicator: 'RSI_14',
+          comparator: setup.direction === 'LONG' ? 'GTE' : 'LTE',
+          threshold: setup.direction === 'LONG' ? 74 : 28,
+          label:
+            setup.direction === 'LONG'
+              ? 'RSI(14) >= 74 liquidity distribution exit'
+              : 'RSI(14) <= 28 liquidity exhaustion cover',
+        },
+      ],
+      virtualCapital: 250000,
+      allocationPercent: 25,
+      stopLossPct: slPct,
+      takeProfitPct: tpPct,
+      trailingStopPct: Math.max(1, Number((slPct * 0.8).toFixed(1))),
+      maxOpenPositions: 1,
+      dailyLossCapPct: 3,
+      slippageBps: 10,
+    };
+
+    await handleSaveAlgoStrategy(draft, { status: 'DRAFT' });
+    setActiveTab('algo');
+  };
+
   const handleGenerateMfAiAdvice = async () => {
     if (!mfAnalysis || mfAnalysis.funds.length === 0) return;
     setMfAiLoading(true);
@@ -1536,6 +2080,22 @@ export default function App() {
     }
   };
 
+  const handleLearnGuideLiveExample = (chapter: LearnChapterId) => {
+    if (chapter === 'chart_fundamentals') {
+      const sampleSym = activeHoldings[0]?.symbol || 'RELIANCE.NS';
+      openChartForSymbol(sampleSym);
+      return;
+    }
+    setActiveTab('orderBlocks');
+    const filter =
+      chapter === 'liquidity_traps'
+        ? 'trap'
+        : chapter === 'trend_structure'
+          ? 'bos'
+          : 'all';
+    setObLearnFilterPreset({ filter, nonce: Date.now() });
+  };
+
   const activeNavTitle =
     activeTab === 'algo'
       ? 'Algo Lab (Beta)'
@@ -1754,7 +2314,45 @@ export default function App() {
                 </div>
               ))}
             </nav>
-            <div className="p-3 border-t border-slate-100">
+            <div className="p-3 border-t border-slate-100 space-y-2">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <span className="text-[11px] font-medium text-slate-500">Mode</span>
+                <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-md">
+                  <button
+                    type="button"
+                    onClick={() => setMode('beginner')}
+                    className={`px-2 py-1 text-[11px] font-medium rounded-xs transition-colors whitespace-nowrap shrink-0 ${
+                      mode === 'beginner'
+                        ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    Beginner
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMode('pro')}
+                    className={`px-2 py-1 text-[11px] font-medium rounded-xs transition-colors whitespace-nowrap shrink-0 ${
+                      mode === 'pro'
+                        ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    Pro
+                  </button>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  openLearnGuide(activeTab === 'charts' ? 'chart_fundamentals' : 'order_blocks');
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-blue-700 bg-blue-50 rounded-lg hover:bg-blue-100"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Visual Learn Guide</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -1841,6 +2439,56 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              {/* Persistent Beginner / Pro Experience Mode Toggle */}
+              <div
+                className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-lg"
+                role="group"
+                aria-label="Experience mode"
+              >
+                <button
+                  type="button"
+                  onClick={() => setMode('beginner')}
+                  title="Plain-English labels, hover explainers, trade stories & pre-trade checklist"
+                  className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    isBeginner
+                      ? 'bg-white text-blue-800 shadow-xs font-semibold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Beginner
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('pro')}
+                  title="Compact institutional terminology without learning overlays"
+                  className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    !isBeginner
+                      ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Pro
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  openLearnGuide(
+                    activeTab === 'charts' || activeTab === 'discovery'
+                      ? 'chart_fundamentals'
+                      : activeTab === 'backtesting'
+                        ? 'risk_reward'
+                        : 'order_blocks'
+                  )
+                }
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors whitespace-nowrap shrink-0"
+                title="Open interactive visual trading guide"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Learn</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
@@ -2131,6 +2779,29 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'orderBlocks' && (
+            <OrderBlockTerminalView
+              portfolioSymbols={activeHoldings.map((h) => h.symbol)}
+              watchlistSymbols={activeWatchlistSymbols}
+              quotes={quotes}
+              savedSetups={activeObSetups}
+              journalEntries={activeObJournal}
+              isGuestMode={!user}
+              onSaveSetup={handleSaveObSetup}
+              onUpdateSetup={handleUpdateObSetup}
+              onDeleteSetup={handleDeleteObSetup}
+              onSaveJournalEntry={handleSaveObJournalEntry}
+              onDeleteJournalEntry={handleDeleteObJournalEntry}
+              onOpenLiveChart={(sym, levels) => openChartForSymbol(sym, levels ?? null)}
+              onAddToWatchlist={(sym, name, sector, alertPrice) =>
+                void handleAddObSymbolToWatchlist(sym, name, sector, alertPrice)
+              }
+              onSendToPaperAlgo={handleSendObSetupToPaperAlgo}
+              onNotify={(msg, tone) => showToast(msg, tone)}
+              learnFilterPreset={obLearnFilterPreset}
+            />
+          )}
+
           {activeTab === 'algo' && (
             <AlgoTradingView
               strategies={activeAlgoStrategies}
@@ -2183,6 +2854,12 @@ export default function App() {
               aiAdviceError={mfAiError}
               onGenerateAiAdvice={() => void handleGenerateMfAiAdvice()}
               onRefreshAnalysis={() => void fetchMutualFundAnalysis()}
+              savedSipBaskets={activeSipBaskets}
+              onSaveSipBasket={handleSaveSipBasket}
+              onUpdateSipBasket={handleUpdateSipBasket}
+              onDeleteSipBasket={handleDeleteSipBasket}
+              onAddBasketToMutualFunds={handleAddBasketToMutualFunds}
+              onNotify={(msg, tone) => showToast(msg, tone)}
             />
           )}
         </main>
@@ -2247,6 +2924,9 @@ export default function App() {
         onCancel={() => setClearConfirmTarget(null)}
         onConfirm={() => void handleExecuteClearAll()}
       />
+
+      {/* Interactive Visual Learn Guide Drawer */}
+      <VisualLearnGuideDrawer onShowLiveExample={handleLearnGuideLiveExample} />
 
       {/* Toast Notification */}
       {toast && (
