@@ -6,6 +6,7 @@ import {
   Bot,
   Briefcase,
   CandlestickChart,
+  ChevronDown,
   Compass,
   Crosshair,
   FlaskConical,
@@ -105,6 +106,7 @@ import type {
   MutualFundHoldingRecord,
   ObJournalEntryRecord,
   ObJournalSetupType,
+  ObScanResponse,
   ObSetupStatus,
   ObTimeframe,
   PaperPositionSnapshot,
@@ -142,28 +144,32 @@ const NAV_GROUPS: Array<{
 }> = [
   {
     groupLabel: null,
-    items: [{ key: 'overview', label: 'Overview', icon: LayoutDashboard }],
+    items: [{ key: 'overview', label: 'Home', icon: LayoutDashboard }],
   },
   {
-    groupLabel: 'Portfolios',
+    groupLabel: 'My Wealth',
     items: [
       { key: 'portfolio', label: 'Equity Holdings', icon: Briefcase },
       { key: 'mutualFunds', label: 'Mutual Funds', icon: Layers },
-      { key: 'diagnostics', label: 'Health & AI Audit', icon: Activity },
     ],
   },
   {
-    groupLabel: 'Market Intelligence',
+    groupLabel: 'Daily Market',
     items: [
-      { key: 'discovery', label: 'Market Discovery', icon: Compass },
       { key: 'orderBlocks', label: 'Smart Money Zones', icon: Crosshair },
+      { key: 'discovery', label: 'Market Discovery', icon: Compass },
       { key: 'charts', label: 'Live Charts', icon: CandlestickChart },
-      { key: 'backtesting', label: 'Backtesting & Calibration', icon: FlaskConical },
     ],
   },
 ];
 
-const ALL_NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
+const ADVANCED_NAV_ITEMS: Array<{ key: WorkspaceTab; label: string; icon: typeof Briefcase }> = [
+  { key: 'diagnostics', label: 'Health & AI Audit', icon: Activity },
+  { key: 'backtesting', label: 'Backtesting & Calibration', icon: FlaskConical },
+  { key: 'algo', label: 'Algo Lab (Beta)', icon: Bot },
+];
+
+const ALL_NAV_ITEMS = [...NAV_GROUPS.flatMap((g) => g.items), ...ADVANCED_NAV_ITEMS];
 
 function formatApiError(rawMsg: string, fallback: string): string {
   const trimmed = (rawMsg || '').trim();
@@ -191,6 +197,21 @@ export default function App() {
   const [discoverySubTab, setDiscoverySubTab] = useState<DiscoverySubTab>('screener');
   const [diagnosticsSubTab, setDiagnosticsSubTab] = useState<DiagnosticsSubTab>('audit');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [advancedToolsOpen, setAdvancedToolsOpen] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('stoxify_sidebar_advanced_open') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [sharedObScan, setSharedObScan] = useState<ObScanResponse | null>(null);
+  const [loadingSharedObScan, setLoadingSharedObScan] = useState(false);
+  const [obFocusRequest, setObFocusRequest] = useState<{
+    symbol: string;
+    side?: 'BULLISH' | 'BEARISH' | 'ALL';
+    subTab?: 'scanner' | 'chart' | 'setups' | 'journal';
+    nonce: number;
+  } | null>(null);
   const [obLearnFilterPreset, setObLearnFilterPreset] = useState<{
     filter: 'all' | 'in_zone' | 'near_zone' | 'trap' | 'bos';
     nonce: number;
@@ -595,6 +616,57 @@ export default function App() {
   useEffect(() => {
     void fetchMutualFundAnalysis();
   }, [fetchMutualFundAnalysis]);
+
+  // Persist collapsible Advanced Tools sidebar state & auto-expand when visiting an advanced tab
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('stoxify_sidebar_advanced_open', advancedToolsOpen ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, [advancedToolsOpen]);
+
+  useEffect(() => {
+    if (activeTab === 'diagnostics' || activeTab === 'backtesting' || activeTab === 'algo') {
+      setAdvancedToolsOpen(true);
+    }
+  }, [activeTab]);
+
+  // Lightweight cached Smart Money scan snapshot for Home's Guided Daily Workflow & Action Feed
+  const fetchSharedObScan = useCallback(
+    async (forceRefresh = false) => {
+      if (!forceRefresh && sharedObScan && Date.now() - Date.parse(sharedObScan.computedAt) < 120_000) {
+        return;
+      }
+      setLoadingSharedObScan(true);
+      try {
+        const res = await fetch('/api/order-blocks/scan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            timeframe: '15m',
+            portfolioSymbols: activeHoldings.map((h) => h.symbol),
+            watchlistSymbols: activeWatchlistSymbols,
+            forceRefresh,
+          }),
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as ObScanResponse;
+        setSharedObScan(data);
+      } catch {
+        // non-blocking for Home overview
+      } finally {
+        setLoadingSharedObScan(false);
+      }
+    },
+    [activeHoldings, activeWatchlistSymbols, sharedObScan]
+  );
+
+  useEffect(() => {
+    if (activeTab === 'overview' && !sharedObScan && !loadingSharedObScan) {
+      void fetchSharedObScan(false);
+    }
+  }, [activeTab, sharedObScan, loadingSharedObScan, fetchSharedObScan]);
 
   const niftyQuote = quotes['^NSEI'] ?? null;
   const sensexQuote = quotes['^BSESN'] ?? null;
@@ -2147,9 +2219,9 @@ export default function App() {
                         {activeMutualFunds.length}
                       </span>
                     )}
-                    {item.key === 'diagnostics' && diagnostics.deadStocks.length > 0 && (
-                      <span className="font-mono-tabular text-[11px] font-bold text-red-700">
-                        {diagnostics.deadStocks.length}
+                    {item.key === 'orderBlocks' && activeObSetups.length > 0 && (
+                      <span className="font-mono-tabular text-[11px] text-slate-400">
+                        {activeObSetups.length}
                       </span>
                     )}
                   </button>
@@ -2157,6 +2229,64 @@ export default function App() {
               })}
             </div>
           ))}
+
+          {/* Collapsible Advanced Tools Group */}
+          <div className="pt-1 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setAdvancedToolsOpen((v) => !v)}
+              className="w-full flex items-center justify-between px-3 py-1.5 text-[11px] font-semibold text-slate-400 hover:text-slate-600 transition-colors"
+            >
+              <span>Advanced Tools</span>
+              <span className="inline-flex items-center gap-1.5">
+                {!advancedToolsOpen && diagnostics.deadStocks.length > 0 && (
+                  <span className="font-mono-tabular text-[10px] font-bold text-red-700">
+                    {diagnostics.deadStocks.length}
+                  </span>
+                )}
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                    advancedToolsOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </span>
+            </button>
+            {advancedToolsOpen && (
+              <div className="mt-1 space-y-1">
+                {ADVANCED_NAV_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setActiveTab(item.key)}
+                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                        active
+                          ? 'bg-blue-50 text-blue-800 font-semibold'
+                          : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span>{item.label}</span>
+                      </span>
+                      {item.key === 'diagnostics' && diagnostics.deadStocks.length > 0 && (
+                        <span className="font-mono-tabular text-[11px] font-bold text-red-700">
+                          {diagnostics.deadStocks.length}
+                        </span>
+                      )}
+                      {item.key === 'algo' && activeAlgoStrategies.length > 0 && (
+                        <span className="font-mono-tabular text-[11px] text-slate-400">
+                          {activeAlgoStrategies.length}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </nav>
 
         {/* Live Watchlist Panel */}
@@ -2208,28 +2338,7 @@ export default function App() {
           </div>
         </div>
 
-        {/* Quiet Algo Lab (Beta) Footer Link + User Account Footer */}
-        <div className="px-3 pt-2 pb-1.5 border-t border-slate-100">
-          <button
-            type="button"
-            onClick={() => setActiveTab('algo')}
-            className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px] font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'algo'
-                ? 'bg-blue-50 text-blue-800 font-semibold'
-                : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <Bot className="w-3.5 h-3.5 shrink-0" />
-              <span>Algo Lab (Beta)</span>
-            </span>
-            {activeAlgoStrategies.length > 0 && (
-              <span className="font-mono-tabular text-[10px] text-slate-400">
-                {activeAlgoStrategies.length}
-              </span>
-            )}
-          </button>
-        </div>
+        {/* User Account Footer */}
 
         <div className="p-3 border-t border-slate-200 bg-slate-50/70">
           {user ? (
@@ -2313,6 +2422,33 @@ export default function App() {
                   })}
                 </div>
               ))}
+              <div className="pt-2 border-t border-slate-100 space-y-1">
+                <div className="px-3 pb-0.5 text-[11px] font-semibold text-slate-400">
+                  Advanced Tools
+                </div>
+                {ADVANCED_NAV_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.key;
+                  return (
+                    <button
+                      key={`mob_${item.key}`}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(item.key);
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 text-xs font-medium rounded-lg ${
+                        active ? 'bg-blue-50 text-blue-800 font-semibold' : 'text-slate-600'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Icon className="w-4 h-4" />
+                        <span>{item.label}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </nav>
             <div className="p-3 border-t border-slate-100 space-y-2">
               <div className="flex items-center justify-between gap-2 px-1">
@@ -2352,23 +2488,6 @@ export default function App() {
               >
                 <BookOpen className="w-3.5 h-3.5" />
                 <span>Visual Learn Guide</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('algo');
-                  setMobileMenuOpen(false);
-                }}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium rounded-lg ${
-                  activeTab === 'algo'
-                    ? 'bg-blue-50 text-blue-800 font-semibold'
-                    : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  <Bot className="w-3.5 h-3.5" />
-                  <span>Algo Lab (Beta)</span>
-                </span>
               </button>
             </div>
           </div>
@@ -2495,22 +2614,16 @@ export default function App() {
                   setAutoPoll((p) => !p);
                 }}
                 className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100 whitespace-nowrap shrink-0"
-                title="Toggle 20-second live refresh"
+                title={
+                  lastUpdated
+                    ? `${autoPoll ? 'Live 20s sync on' : 'Sync paused'} · Updated ${new Date(lastUpdated).toLocaleTimeString('en-IN')}`
+                    : 'Toggle 20-second live refresh'
+                }
               >
                 <RefreshCw
                   className={`w-3 h-3 ${loadingQuotes ? 'animate-spin text-blue-700' : ''}`}
                 />
-                <span>
-                  {autoPoll ? 'Live 20s' : 'Paused'}
-                  {lastUpdated
-                    ? ` · ${new Date(lastUpdated).toLocaleTimeString('en-IN', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                        second: '2-digit',
-                        hour12: false,
-                      })}`
-                    : ''}
-                </span>
+                <span>{autoPoll ? 'Live' : 'Paused'}</span>
               </button>
 
               {!user && (
@@ -2535,8 +2648,15 @@ export default function App() {
               mfHoldings={activeMutualFunds}
               mfAnalysis={mfAnalysis}
               loadingMfAnalysis={loadingMfAnalysis}
+              niftyQuote={niftyQuote}
+              sensexQuote={sensexQuote}
+              obScan={sharedObScan}
+              loadingObScan={loadingSharedObScan}
+              savedObSetups={activeObSetups}
+              journalCount={activeObJournal.length}
               isGuestMode={!user}
               busyDemo={portfolioActionBusy}
+              onRefreshObScan={() => void fetchSharedObScan(true)}
               onNavigate={(tab, subTab) => {
                 if (tab === 'discovery' && (subTab === 'screener' || subTab === 'signals' || subTab === 'strategies')) {
                   setDiscoverySubTab(subTab);
@@ -2544,7 +2664,34 @@ export default function App() {
                 if (tab === 'diagnostics' && (subTab === 'audit' || subTab === 'rotation' || subTab === 'allocation')) {
                   setDiagnosticsSubTab(subTab);
                 }
+                if (tab === 'orderBlocks' && (subTab === 'setups' || subTab === 'journal')) {
+                  setObFocusRequest({ symbol: '', subTab, nonce: Date.now() });
+                }
                 setActiveTab(tab);
+              }}
+              onInspectObSetup={(symbol, side) => {
+                setObFocusRequest({ symbol, side, nonce: Date.now() });
+                setActiveTab('orderBlocks');
+              }}
+              onBookmarkObCandidate={(candidate) => {
+                const ob = candidate.activeOrderBlock;
+                const tp = candidate.tradePlan;
+                if (!ob || !tp) return;
+                void handleSaveObSetup({
+                  symbol: candidate.symbol,
+                  ticker: candidate.ticker,
+                  companyName: candidate.companyName,
+                  sector: candidate.sector,
+                  timeframe: '15m',
+                  bias: candidate.bias === 'BEARISH' ? 'BEARISH' : 'BULLISH',
+                  zoneLow: ob.low,
+                  zoneHigh: ob.high,
+                  entryPrice: tp.entryMid,
+                  stopLoss: tp.stopLoss,
+                  targetPrice: tp.target1,
+                  riskReward: tp.riskReward1,
+                  setupTag: candidate.lastStructureBreak || 'OB_SETUP',
+                });
               }}
               onAddStock={() => {
                 setEditingHolding(null);
@@ -2799,6 +2946,9 @@ export default function App() {
               onSendToPaperAlgo={handleSendObSetupToPaperAlgo}
               onNotify={(msg, tone) => showToast(msg, tone)}
               learnFilterPreset={obLearnFilterPreset}
+              initialScanData={sharedObScan}
+              onScanDataUpdated={setSharedObScan}
+              focusRequest={obFocusRequest}
             />
           )}
 

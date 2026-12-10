@@ -10,10 +10,12 @@ import {
   FileSpreadsheet,
   Layers,
   Loader2,
+  MoreHorizontal,
   Pencil,
   Plus,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
@@ -187,6 +189,15 @@ export function MutualFundsView({
   const [switchSort, setSwitchSort] = useState<SwitchSortKey>('annualCommissionSaved');
   const [selectedSchemeCode, setSelectedSchemeCode] = useState<string>('');
   const [chartHorizon, setChartHorizon] = useState<'1y' | '3y' | '5y'>('3y');
+  const [showLedgerFilters, setShowLedgerFilters] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+
+  const activeMfDropdownFilterCount =
+    (categoryFilter !== 'All' ? 1 : 0) +
+    (sipFilter !== 'all' ? 1 : 0) +
+    (gradeFilter !== 'All' ? 1 : 0) +
+    (mfPnlFilter !== 'All' ? 1 : 0) +
+    (amcFilter !== 'All' ? 1 : 0);
 
   const funds = analysis?.funds ?? [];
   const summary = analysis?.summary ?? {
@@ -596,54 +607,83 @@ export function MutualFundsView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {holdings.length > 0 && (
-            <button
-              type="button"
-              onClick={onClearAll}
-              disabled={busyAction}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-red-700 bg-white border border-red-200 rounded-lg hover:bg-red-50 disabled:opacity-40 whitespace-nowrap shrink-0"
-            >
-              <Trash2 className="w-3.5 h-3.5" /> Clear All
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setSubTab('switches');
-              onGenerateAiAdvice();
-            }}
-            disabled={funds.length === 0 || aiAdviceLoading}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-blue-800 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 disabled:opacity-40 whitespace-nowrap shrink-0"
-          >
-            {aiAdviceLoading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Sparkles className="w-3.5 h-3.5" />
-            )}
-            AI Switch Strategy
-          </button>
-          <button
-            type="button"
-            onClick={handleExportMfCsv}
-            disabled={funds.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap shrink-0"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5" /> Export CSV
-          </button>
           <button
             type="button"
             onClick={onImportCasOrScreenshot}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-900 bg-slate-100 border border-slate-200 rounded-lg hover:bg-slate-200/70 whitespace-nowrap shrink-0"
           >
-            <Upload className="w-3.5 h-3.5" /> Import CSV / CAS / Shot
+            <Upload className="w-3.5 h-3.5" /> Import CSV / CAS
           </button>
           <button
             type="button"
             onClick={onAddFund}
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 whitespace-nowrap shrink-0"
           >
-            <Plus className="w-3.5 h-3.5" /> Add Mutual Fund
+            <Plus className="w-3.5 h-3.5" /> Add Fund
           </button>
+
+          {holdings.length > 0 && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setMoreMenuOpen((v) => !v)}
+                aria-label="More mutual fund actions"
+                className="inline-flex items-center justify-center p-2 text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </button>
+              {moreMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-20"
+                    onClick={() => setMoreMenuOpen(false)}
+                  />
+                  <div className="absolute right-0 mt-1.5 w-48 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-30 text-xs">
+                    <button
+                      type="button"
+                      disabled={funds.length === 0 || aiAdviceLoading}
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setSubTab('switches');
+                        onGenerateAiAdvice();
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-blue-800 hover:bg-blue-50 font-medium flex items-center gap-2 disabled:opacity-40"
+                    >
+                      {aiAdviceLoading ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      AI Switch Strategy
+                    </button>
+                    <button
+                      type="button"
+                      disabled={funds.length === 0}
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        handleExportMfCsv();
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2 disabled:opacity-40"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" /> Export CSV
+                    </button>
+                    <div className="my-1 border-t border-slate-100" />
+                    <button
+                      type="button"
+                      disabled={busyAction}
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        onClearAll();
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-red-700 hover:bg-red-50 flex items-center gap-2 disabled:opacity-40"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Clear All Funds
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -756,31 +796,50 @@ export function MutualFundsView({
                     />
                   </div>
 
-                  <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit">
-                    {(
-                      [
-                        { key: 'all', label: 'All Schemes' },
-                        { key: 'regular', label: 'Regular Plans' },
-                        { key: 'switch', label: 'Switch Suggested' },
-                      ] as const
-                    ).map((item) => (
-                      <button
-                        key={item.key}
-                        type="button"
-                        onClick={() => setLedgerFilter(item.key)}
-                        className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                          ledgerFilter === item.key
-                            ? 'bg-white text-slate-900 shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit">
+                      {(
+                        [
+                          { key: 'all', label: 'All Schemes' },
+                          { key: 'regular', label: 'Regular Plans' },
+                          { key: 'switch', label: 'Switch Suggested' },
+                        ] as const
+                      ).map((item) => (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => setLedgerFilter(item.key)}
+                          className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                            ledgerFilter === item.key
+                              ? 'bg-white text-slate-900 shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowLedgerFilters((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                        showLedgerFilters || activeMfDropdownFilterCount > 0
+                          ? 'bg-blue-50 border-blue-200 text-blue-800'
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5" />
+                      <span>
+                        Filters
+                        {activeMfDropdownFilterCount > 0 ? ` (${activeMfDropdownFilterCount})` : ''}
+                      </span>
+                    </button>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2.5">
+                {showLedgerFilters && (
+                <div className="flex flex-wrap items-center gap-2.5 pt-2.5 border-t border-slate-100">
                   <select
                     value={categoryFilter}
                     onChange={(e) => setCategoryFilter(e.target.value)}
@@ -863,6 +922,7 @@ export function MutualFundsView({
                     Showing {filteredFunds.length} of {funds.length}
                   </div>
                 </div>
+                )}
               </div>
 
               <div className="overflow-x-auto">

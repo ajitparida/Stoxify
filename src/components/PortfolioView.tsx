@@ -7,11 +7,13 @@ import {
   Database,
   Download,
   Eye,
+  MoreHorizontal,
   Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -90,6 +92,17 @@ export function PortfolioView({
   const [aiVerdictFilter, setAiVerdictFilter] = useState<'All' | 'BUY' | 'HOLD' | 'EXIT'>('All');
   const [sortKey, setSortKey] = useState<EquitySortKey>('currentValue');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [showFilters, setShowFilters] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+
+  const activeDropdownFilterCount =
+    (sectorFilter !== 'All' ? 1 : 0) +
+    (exchangeFilter !== 'All' ? 1 : 0) +
+    (pnlFilter !== 'All' ? 1 : 0) +
+    (dayMoveFilter !== 'All' ? 1 : 0) +
+    (dividendFilter !== 'All' ? 1 : 0) +
+    (priceFeedFilter !== 'All' ? 1 : 0) +
+    (aiVerdictFilter !== 'All' ? 1 : 0);
 
   // Dividend table filters & sort
   const [divSearch, setDivSearch] = useState('');
@@ -525,54 +538,99 @@ export function PortfolioView({
                   </button>
                 ))}
               </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
               {holdings.length > 0 && (
                 <button
                   type="button"
-                  onClick={onClearAll}
-                  disabled={busyAction}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-red-700 bg-white border border-red-200 rounded-lg hover:bg-red-50 disabled:opacity-40 whitespace-nowrap shrink-0"
+                  onClick={() => setShowFilters((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                    showFilters || activeDropdownFilterCount > 0
+                      ? 'bg-blue-50 border-blue-200 text-blue-800'
+                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                  }`}
                 >
-                  <Trash2 className="w-3.5 h-3.5" /> Clear All
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>
+                    Filters{activeDropdownFilterCount > 0 ? ` (${activeDropdownFilterCount})` : ''}
+                  </span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={onRunAiAudit}
-                disabled={holdings.length === 0}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-blue-800 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 disabled:opacity-40 whitespace-nowrap shrink-0"
-              >
-                AI Buy/Hold/Exit Audit
-              </button>
-              <button
-                type="button"
-                onClick={handleExportCsv}
-                disabled={holdings.length === 0}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap shrink-0"
-              >
-                <Download className="w-3.5 h-3.5" /> Export CSV
-              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={onUploadScreenshot}
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-900 bg-slate-100 border border-slate-200 rounded-lg hover:bg-slate-200/70 whitespace-nowrap shrink-0"
               >
-                <Upload className="w-3.5 h-3.5" /> Upload CSV / Shot
+                <Upload className="w-3.5 h-3.5" /> Import CSV / Shot
               </button>
               <button
                 type="button"
                 onClick={onAddHolding}
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 whitespace-nowrap shrink-0"
               >
-                <Plus className="w-3.5 h-3.5" /> Add Holding
+                <Plus className="w-3.5 h-3.5" /> Add Stock
               </button>
+
+              {holdings.length > 0 && (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setMoreMenuOpen((v) => !v)}
+                    aria-label="More portfolio actions"
+                    className="inline-flex items-center justify-center p-2 text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
+                  >
+                    <MoreHorizontal className="w-4 h-4" />
+                  </button>
+                  {moreMenuOpen && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-20"
+                        onClick={() => setMoreMenuOpen(false)}
+                      />
+                      <div className="absolute right-0 mt-1.5 w-48 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-30 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMoreMenuOpen(false);
+                            onRunAiAudit();
+                          }}
+                          className="w-full px-3.5 py-2 text-left text-blue-800 hover:bg-blue-50 font-medium flex items-center gap-2"
+                        >
+                          AI Buy/Hold/Exit Audit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMoreMenuOpen(false);
+                            handleExportCsv();
+                          }}
+                          className="w-full px-3.5 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                        >
+                          <Download className="w-3.5 h-3.5" /> Export CSV
+                        </button>
+                        <div className="my-1 border-t border-slate-100" />
+                        <button
+                          type="button"
+                          disabled={busyAction}
+                          onClick={() => {
+                            setMoreMenuOpen(false);
+                            onClearAll();
+                          }}
+                          className="w-full px-3.5 py-2 text-left text-red-700 hover:bg-red-50 flex items-center gap-2 disabled:opacity-40"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Clear All Stocks
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
-          {holdings.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+          {holdings.length > 0 && showFilters && (
+            <div className="flex flex-wrap items-center gap-2.5 pt-2.5 border-t border-slate-100">
               <select
                 value={sectorFilter}
                 onChange={(e) => setSectorFilter(e.target.value)}

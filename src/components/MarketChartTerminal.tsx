@@ -124,6 +124,7 @@ export function MarketChartTerminal({
   const [showAiLevels, setShowAiLevels] = useState(false);
   const [showTechIndicators, setShowTechIndicators] = useState(false);
   const [showFairValueModels, setShowFairValueModels] = useState(false);
+  const [showDeepAnalysis, setShowDeepAnalysis] = useState(false);
   const [techTimeframe, setTechTimeframe] = useState<'daily' | 'weekly'>('daily');
 
   const getTechRatingStyle = (rating: TechnicalSummaryRating) => {
@@ -1276,6 +1277,46 @@ export function MarketChartTerminal({
               </div>
             </div>
 
+            {/* Progressive Disclosure Toggle for Deep Valuation, Technicals & 10Y Forecast */}
+            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 min-w-0">
+                <span className="font-semibold text-slate-900">
+                  {isBeginner
+                    ? 'More Details: Fair Value, Signals & Long-Term Forecast'
+                    : 'Deep Analysis: Fair Value, Technicals & 10Y Forecast'}
+                </span>
+                {!showDeepAnalysis && (
+                  <span className="text-[11px] font-mono-tabular text-slate-500">
+                    {[
+                      outlook.fairValue?.fairValue
+                        ? `Fair Value ${formatINR(outlook.fairValue.fairValue)}`
+                        : null,
+                      outlook.technicalSummary?.rating
+                        ? `Tech: ${outlook.technicalSummary.rating}`
+                        : null,
+                      `1Y Est. ${formatPercent(outlook.projection.return1YPercent)}`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDeepAnalysis((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100 whitespace-nowrap shrink-0"
+              >
+                {showDeepAnalysis ? 'Hide Deep Analysis' : 'Expand Deep Analysis'}
+                {showDeepAnalysis ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+
+            {showDeepAnalysis && (
+              <div className="space-y-5">
             {/* Institutional Validation Strip: Fair Value + Analyst Consensus | Technical Summary + Pivots */}
             {(outlook.fairValue ||
               outlook.fundamentals?.analystConsensus ||
@@ -1824,6 +1865,8 @@ export function MarketChartTerminal({
                 ))}
               </div>
             </div>
+              </div>
+            )}
           </div>
         )}
       </div>

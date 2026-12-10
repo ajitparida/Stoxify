@@ -9,19 +9,25 @@ import {
   Calendar,
   CandlestickChart,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Eye,
   FileSpreadsheet,
   Layers,
+  LayoutGrid,
   Loader2,
   Maximize2,
   Moon,
   Plus,
+  Radar,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Sun,
+  Table2,
   Trash2,
   X,
 } from 'lucide-react';
@@ -46,6 +52,7 @@ import {
 } from '../utils/beginnerIntelligence';
 import { TermExplainer } from './TermExplainer';
 import { PreTradeValidityChecklist } from './PreTradeValidityChecklist';
+import { BuySellSetupCard } from './BuySellSetupCard';
 import { OrderBlockChartCanvas, type SmcLayerVisibility } from './OrderBlockChartCanvas';
 
 interface OrderBlockTerminalViewProps {
@@ -116,6 +123,14 @@ interface OrderBlockTerminalViewProps {
   }) => Promise<void>;
   onNotify: (message: string, tone?: 'success' | 'error') => void;
   learnFilterPreset?: { filter: 'all' | 'in_zone' | 'near_zone' | 'trap' | 'bos'; nonce: number } | null;
+  initialScanData?: ObScanResponse | null;
+  onScanDataUpdated?: (data: ObScanResponse) => void;
+  focusRequest?: {
+    symbol: string;
+    side?: 'BULLISH' | 'BEARISH' | 'ALL';
+    subTab?: 'scanner' | 'chart' | 'setups' | 'journal';
+    nonce: number;
+  } | null;
 }
 
 type TerminalSubTab = 'scanner' | 'chart' | 'setups' | 'journal';
@@ -218,6 +233,9 @@ export function OrderBlockTerminalView({
   onSendToPaperAlgo,
   onNotify,
   learnFilterPreset,
+  initialScanData = null,
+  onScanDataUpdated,
+  focusRequest = null,
 }: OrderBlockTerminalViewProps) {
   const { isBeginner, openLearnGuide } = useExperienceMode();
   const [subTab, setSubTab] = useState<TerminalSubTab>('scanner');
@@ -227,11 +245,32 @@ export function OrderBlockTerminalView({
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [chartSurface, setChartSurface] = useState<'dark' | 'light'>('dark');
 
-  // Scanner state
-  const [scanData, setScanData] = useState<ObScanResponse | null>(null);
-  const [scanLoading, setScanLoading] = useState(true);
+  // Simplicity controls (applied to both Beginner and Pro modes)
+  const [scannerViewMode, setScannerViewMode] = useState<'cards' | 'table'>(() => {
+    try {
+      return window.localStorage.getItem('stoxify_ob_view_mode') === 'table' ? 'table' : 'cards';
+    } catch {
+      return 'cards';
+    }
+  });
+  const [showXrayMap, setShowXrayMap] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('stoxify_ob_show_xray') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [cardSideFilter, setCardSideFilter] = useState<'all' | 'bullish' | 'bearish'>('all');
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [visibleCardCount, setVisibleCardCount] = useState(12);
+  const [showBreadthDetails, setShowBreadthDetails] = useState(false);
+
+  // Scanner state (hydrates instantly from Home's shared scan cache when fresh)
+  const [scanData, setScanData] = useState<ObScanResponse | null>(initialScanData);
+  const [scanLoading, setScanLoading] = useState(!initialScanData);
   const [scanError, setScanError] = useState<string | null>(null);
   const scanReqIdRef = useRef(0);
+  const hydratedInitialScanRef = useRef(Boolean(initialScanData));
 
   // Market X-Ray hover state
   const [hoveredDot, setHoveredDot] = useState<ObScanCandidate | null>(null);
@@ -395,6 +434,9 @@ export function OrderBlockTerminalView({
         const data = (await res.json()) as ObScanResponse;
         if (reqId !== scanReqIdRef.current) return;
         setScanData(data);
+        if (tf === '15m') {
+          onScanDataUpdated?.(data);
+        }
         if (data.bullishBoard.length > 0) {
           setSelectedSymbol((prev) => prev || data.bullishBoard[0].symbol);
         }
@@ -413,7 +455,7 @@ export function OrderBlockTerminalView({
         if (reqId === scanReqIdRef.current) setScanLoading(false);
       }
     },
-    [portfolioKey, watchlistKey, requestChartCached]
+    [portfolioKey, watchlistKey, requestChartCached, onScanDataUpdated]
   );
 
   const loadActiveChart = useCallback(
@@ -443,10 +485,39 @@ export function OrderBlockTerminalView({
     [requestChartCached]
   );
 
-  // Initial & timeframe scan
+  // Persist simple view preferences
   useEffect(() => {
+    try {
+      window.localStorage.setItem('stoxify_ob_view_mode', scannerViewMode);
+    } catch {
+      // ignore
+    }
+  }, [scannerViewMode]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('stoxify_ob_show_xray', showXrayMap ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }, [showXrayMap]);
+
+  // Initial & timeframe scan (skip redundant fetch when fresh Home snapshot matches 15m)
+  useEffect(() => {
+    if (
+      hydratedInitialScanRef.current &&
+      timeframe === '15m' &&
+      initialScanData &&
+      Date.now() - Date.parse(initialScanData.computedAt) < 120_000
+    ) {
+      hydratedInitialScanRef.current = false;
+      setScanData(initialScanData);
+      setScanLoading(false);
+      return;
+    }
+    hydratedInitialScanRef.current = false;
     void fetchScan(timeframe, false);
-  }, [fetchScan, timeframe]);
+  }, [fetchScan, timeframe, initialScanData]);
 
   // Auto-refresh every 60s when enabled
   useEffect(() => {
@@ -475,7 +546,26 @@ export function OrderBlockTerminalView({
     setSubTab('scanner');
     setPopupSymbol(null);
     setBoardQuickFilter(learnFilterPreset.filter);
+    if (learnFilterPreset.filter !== 'all') {
+      setShowAdvancedFilters(true);
+    }
   }, [learnFilterPreset]);
+
+  // Apply direct focus jumps triggered from Home's Daily Action Feed or Setup Cards
+  useEffect(() => {
+    if (!focusRequest) return;
+    if (focusRequest.subTab) {
+      setSubTab(focusRequest.subTab);
+      setPopupSymbol(null);
+      return;
+    }
+    if (focusRequest.symbol) {
+      setSubTab('scanner');
+      setSelectedSymbol(focusRequest.symbol);
+      setPopupListSide(focusRequest.side ?? 'ALL');
+      setPopupSymbol(focusRequest.symbol);
+    }
+  }, [focusRequest]);
 
   // Open instant Order-Block.com style contextual chart popup (keeps terminal context intact)
   const openQuickChartPopup = (
@@ -609,6 +699,46 @@ export function OrderBlockTerminalView({
     () => filterAndSortBoard(scanData?.bearishBoard ?? [], 'BEARISH'),
     [scanData, filterAndSortBoard]
   );
+
+  // Unified Buy/Sell Setup Cards list for the default clean card view
+  const unifiedCardCandidates = useMemo(() => {
+    const pool =
+      cardSideFilter === 'bullish'
+        ? filteredBullBoard
+        : cardSideFilter === 'bearish'
+          ? filteredBearBoard
+          : [...filteredBullBoard, ...filteredBearBoard];
+
+    const seen = new Set<string>();
+    const deduped = pool.filter((c) => {
+      if (seen.has(c.symbol)) return false;
+      seen.add(c.symbol);
+      return true;
+    });
+
+    return deduped.sort((a, b) => {
+      if (boardSort === 'move') {
+        return Math.abs(b.dayChangePct) - Math.abs(a.dayChangePct);
+      }
+      if (boardSort === 'distance') {
+        return (a.distanceToZonePct ?? 999) - (b.distanceToZonePct ?? 999);
+      }
+      // Prioritize in-zone / ready setups slightly when scores are close
+      const scoreA = a.institutionalScore + (a.inZoneNow ? 5 : 0);
+      const scoreB = b.institutionalScore + (b.inZoneNow ? 5 : 0);
+      return scoreB - scoreA;
+    });
+  }, [cardSideFilter, filteredBullBoard, filteredBearBoard, boardSort]);
+
+  const savedSymbolSet = useMemo(
+    () => new Set(savedSetups.map((s) => s.symbol.toUpperCase())),
+    [savedSetups]
+  );
+
+  const activeAdvancedFilterCount =
+    (boardQuickFilter !== 'all' ? 1 : 0) +
+    (sectorFilter !== 'All' ? 1 : 0) +
+    (boardSort !== 'score' ? 1 : 0);
 
   // Beginner Mode: Top 3 clearest setups + plain-English story & 5-point pre-trade checklist
   const topBeginnerPicks = useMemo(
@@ -1253,7 +1383,7 @@ export function OrderBlockTerminalView({
 
   return (
     <div className="space-y-4">
-      {/* Unified Minimalist Terminal Command Bar */}
+      {/* Streamlined Command Bar */}
       <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         {/* Left: Workspace Sub-Navigation */}
         <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full">
@@ -1266,7 +1396,7 @@ export function OrderBlockTerminalView({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Market X-Ray
+            Setups
           </button>
           <button
             type="button"
@@ -1277,9 +1407,7 @@ export function OrderBlockTerminalView({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            {isBeginner
-              ? `Chart (${selectedSymbol.replace(/\.(NS|BO)$/, '')})`
-              : `SMC Chart (${selectedSymbol.replace(/\.(NS|BO)$/, '')})`}
+            Chart ({selectedSymbol.replace(/\.(NS|BO)$/, '')})
           </button>
           <button
             type="button"
@@ -1301,11 +1429,11 @@ export function OrderBlockTerminalView({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Trade Journal ({journalEntries.length})
+            Journal ({journalEntries.length})
           </button>
         </div>
 
-        {/* Right: Timeframe, Universe Scope, Canvas Theme, Auto-Refresh & Scan */}
+        {/* Right: Focused Timeframe, Scope & Scan Controls */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-0.5 p-1 bg-slate-100 rounded-lg">
             {TIMEFRAMES.map((tf) => (
@@ -1349,38 +1477,18 @@ export function OrderBlockTerminalView({
             </button>
           </div>
 
-          {isBeginner && (
-            <button
-              type="button"
-              onClick={() => openLearnGuide('order_blocks')}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 whitespace-nowrap shrink-0"
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              Learn Guide
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setChartSurface((s) => (s === 'dark' ? 'light' : 'dark'))}
-            title="Toggle Dark Terminal / Light Paper Surface for X-Ray & Charts"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0"
-          >
-            {isDarkSurface ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-            {isDarkSurface ? 'Light' : 'Dark'}
-          </button>
-
           <button
             type="button"
             onClick={() => setAutoRefresh((v) => !v)}
+            title="Auto-refresh every 60 seconds"
             className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
               autoRefresh
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
             }`}
           >
             <RefreshCw className={`w-3.5 h-3.5 ${autoRefresh ? 'animate-spin' : ''}`} />
-            {autoRefresh ? '60s Live' : 'Auto 60s'}
+            {autoRefresh ? 'Auto On' : 'Auto'}
           </button>
 
           <button
@@ -1404,99 +1512,177 @@ export function OrderBlockTerminalView({
         </div>
       </div>
 
-      {/* Unified Single-Elevation Market Breadth & Order Flow Strip (Zero Card-in-Card Bloat) */}
-      <div className="bg-white border border-slate-200 rounded-xl px-5 py-3.5">
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 items-center divide-y lg:divide-y-0 lg:divide-x divide-slate-100">
-          <div className="col-span-2 lg:col-span-2 pr-0 lg:pr-4 space-y-1.5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-slate-900">
-                {scanData
-                  ? scanData.marketBias === 'BULLISH'
-                    ? 'Bullish Institutional Breadth'
-                    : scanData.marketBias === 'BEARISH'
-                      ? 'Bearish Institutional Breadth'
-                      : 'Balanced Market Tape'
-                  : 'Scanning NSE F&O Tape...'}
-              </span>
-              <span className="font-mono-tabular text-[11px] text-slate-500">
-                {scanData ? `${scanData.scannedCount} stocks · ${timeframe}` : '—'}
+      {/* Compact 1-Row Market Breadth Summary Bar — Expands Full Institutional Breakdown on Click */}
+      <div className="bg-white border border-slate-200 rounded-xl px-4 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 min-w-0">
+            <span className="text-xs font-semibold text-slate-900 whitespace-nowrap">
+              {scanData
+                ? scanData.marketBias === 'BULLISH'
+                  ? isBeginner
+                    ? 'Buyers in Control'
+                    : 'Bullish Breadth'
+                  : scanData.marketBias === 'BEARISH'
+                    ? isBeginner
+                      ? 'Sellers in Control'
+                      : 'Bearish Breadth'
+                    : 'Balanced Tape'
+                : 'Scanning NSE F&O...'}
+            </span>
+            <div className="hidden sm:flex items-center gap-2">
+              <div className="w-20 h-1.5 bg-slate-100 rounded-sm overflow-hidden flex">
+                <div
+                  className="bg-emerald-500 transition-all duration-300"
+                  style={{ width: `${breadthSplit.advPct}%` }}
+                />
+                <div
+                  className="bg-slate-300 transition-all duration-300"
+                  style={{ width: `${breadthSplit.flatPct}%` }}
+                />
+                <div
+                  className="bg-rose-500 transition-all duration-300"
+                  style={{ width: `${breadthSplit.decPct}%` }}
+                />
+              </div>
+              <span className="text-[11px] font-mono-tabular text-slate-500 whitespace-nowrap">
+                <span className="text-emerald-700 font-medium">
+                  {scanData?.advancingCount ?? 0}↑
+                </span>{' '}
+                /{' '}
+                <span className="text-rose-700 font-medium">
+                  {scanData?.decliningCount ?? 0}↓
+                </span>
               </span>
             </div>
-            {/* Live Advancing vs Declining Proportion Bar */}
-            <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden flex">
-              <div
-                className="bg-emerald-500 transition-all duration-300"
-                style={{ width: `${breadthSplit.advPct}%` }}
-              />
-              <div
-                className="bg-slate-300 transition-all duration-300"
-                style={{ width: `${breadthSplit.flatPct}%` }}
-              />
-              <div
-                className="bg-rose-500 transition-all duration-300"
-                style={{ width: `${breadthSplit.decPct}%` }}
-              />
-            </div>
-            <div className="flex items-center justify-between text-[11px] font-mono-tabular text-slate-500">
-              <span className="text-emerald-700 font-medium">
-                {scanData?.advancingCount ?? 0} Advancing
+            <span className="text-slate-200 hidden sm:inline">|</span>
+            <div className="flex items-center gap-3 text-[11px] font-mono-tabular text-slate-600">
+              <span>
+                Buy Zones:{' '}
+                <strong className="text-emerald-700">
+                  {scanData?.activeBullishObCount ?? '—'}
+                </strong>
               </span>
-              <span>{scanData?.neutralCount ?? 0} Flat</span>
-              <span className="text-rose-700 font-medium">
-                {scanData?.decliningCount ?? 0} Declining
+              <span>
+                Sell Zones:{' '}
+                <strong className="text-rose-700">
+                  {scanData?.activeBearishObCount ?? '—'}
+                </strong>
+              </span>
+              <span className="hidden md:inline">
+                Traps:{' '}
+                <strong className="text-amber-700">
+                  {scanData?.liquidityTrapsCount ?? '—'}
+                </strong>
               </span>
             </div>
           </div>
 
-          <div className="pt-2 lg:pt-0 lg:pl-4">
-            <div className="text-[11px] text-slate-500">
-              <TermExplainer
-                term="bull_ob"
-                customBeginnerLabel="Big Buyer Zones"
-                customProLabel="Bullish Order Blocks"
-              />
-            </div>
-            <div className="text-lg font-bold font-mono-tabular text-emerald-700 mt-0.5">
-              {scanData?.activeBullishObCount ?? '—'}
-            </div>
-            <div className="text-[11px] text-slate-500">
-              {isBeginner ? 'Where big buyers stepped in' : 'Fresh & tested demand'}
-            </div>
-          </div>
-
-          <div className="pt-2 lg:pt-0 lg:pl-4">
-            <div className="text-[11px] text-slate-500">
-              <TermExplainer
-                term="bear_ob"
-                customBeginnerLabel="Big Seller Zones"
-                customProLabel="Bearish Order Blocks"
-              />
-            </div>
-            <div className="text-lg font-bold font-mono-tabular text-rose-700 mt-0.5">
-              {scanData?.activeBearishObCount ?? '—'}
-            </div>
-            <div className="text-[11px] text-slate-500">
-              {isBeginner ? 'Where big sellers stepped in' : 'Fresh & tested supply'}
-            </div>
-          </div>
-
-          <div className="pt-2 lg:pt-0 lg:pl-4">
-            <div className="text-[11px] text-slate-500">
-              <TermExplainer
-                term="liquidity_trap"
-                customBeginnerLabel="Fake Breakout Traps"
-                customProLabel="Liquidity Traps"
-                align="right"
-              />
-            </div>
-            <div className="text-lg font-bold font-mono-tabular text-amber-700 mt-0.5">
-              {scanData?.liquidityTrapsCount ?? '—'}
-            </div>
-            <div className="text-[11px] text-slate-500">
-              {isGuestMode ? 'Guest mode · Local session' : 'Cloud synced'}
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowBreadthDetails((prev) => !prev)}
+            className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap shrink-0"
+          >
+            {showBreadthDetails ? 'Hide Details' : 'Market Breadth'}
+            {showBreadthDetails ? (
+              <ChevronUp className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+          </button>
         </div>
+
+        {showBreadthDetails && (
+          <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-2 lg:grid-cols-5 gap-4 items-center divide-y lg:divide-y-0 lg:divide-x divide-slate-100">
+            <div className="col-span-2 lg:col-span-2 pr-0 lg:pr-4 space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-slate-900">
+                  {scanData
+                    ? scanData.marketBias === 'BULLISH'
+                      ? 'Bullish Institutional Breadth'
+                      : scanData.marketBias === 'BEARISH'
+                        ? 'Bearish Institutional Breadth'
+                        : 'Balanced Market Tape'
+                    : 'Scanning NSE F&O Tape...'}
+                </span>
+                <span className="font-mono-tabular text-[11px] text-slate-500">
+                  {scanData ? `${scanData.scannedCount} stocks · ${timeframe}` : '—'}
+                </span>
+              </div>
+              <div className="w-full h-2 bg-slate-100 rounded-sm overflow-hidden flex">
+                <div
+                  className="bg-emerald-500 transition-all duration-300"
+                  style={{ width: `${breadthSplit.advPct}%` }}
+                />
+                <div
+                  className="bg-slate-300 transition-all duration-300"
+                  style={{ width: `${breadthSplit.flatPct}%` }}
+                />
+                <div
+                  className="bg-rose-500 transition-all duration-300"
+                  style={{ width: `${breadthSplit.decPct}%` }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-[11px] font-mono-tabular text-slate-500">
+                <span className="text-emerald-700 font-medium">
+                  {scanData?.advancingCount ?? 0} Advancing
+                </span>
+                <span>{scanData?.neutralCount ?? 0} Flat</span>
+                <span className="text-rose-700 font-medium">
+                  {scanData?.decliningCount ?? 0} Declining
+                </span>
+              </div>
+            </div>
+
+            <div className="pt-2 lg:pt-0 lg:pl-4">
+              <div className="text-[11px] text-slate-500">
+                <TermExplainer
+                  term="bull_ob"
+                  customBeginnerLabel="Big Buyer Zones"
+                  customProLabel="Bullish Order Blocks"
+                />
+              </div>
+              <div className="text-lg font-bold font-mono-tabular text-emerald-700 mt-0.5">
+                {scanData?.activeBullishObCount ?? '—'}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                {isBeginner ? 'Where big buyers stepped in' : 'Fresh & tested demand'}
+              </div>
+            </div>
+
+            <div className="pt-2 lg:pt-0 lg:pl-4">
+              <div className="text-[11px] text-slate-500">
+                <TermExplainer
+                  term="bear_ob"
+                  customBeginnerLabel="Big Seller Zones"
+                  customProLabel="Bearish Order Blocks"
+                />
+              </div>
+              <div className="text-lg font-bold font-mono-tabular text-rose-700 mt-0.5">
+                {scanData?.activeBearishObCount ?? '—'}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                {isBeginner ? 'Where big sellers stepped in' : 'Fresh & tested supply'}
+              </div>
+            </div>
+
+            <div className="pt-2 lg:pt-0 lg:pl-4">
+              <div className="text-[11px] text-slate-500">
+                <TermExplainer
+                  term="liquidity_trap"
+                  customBeginnerLabel="Fake Breakout Traps"
+                  customProLabel="Liquidity Traps"
+                  align="right"
+                />
+              </div>
+              <div className="text-lg font-bold font-mono-tabular text-amber-700 mt-0.5">
+                {scanData?.liquidityTrapsCount ?? '—'}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                {isGuestMode ? 'Guest mode · Local session' : 'Cloud synced'}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Scan Error Banner */}
@@ -1516,114 +1702,207 @@ export function OrderBlockTerminalView({
         </div>
       )}
 
-      {/* TAB 1: MARKET X-RAY SECTOR DOT MATRIX + DUAL RANKING BOARDS */}
+      {/* TAB 1: SIMPLE BUY/SELL SETUP CARDS (DEFAULT) + OPTIONAL X-RAY MAP & FULL TABLES */}
       {subTab === 'scanner' && (
-        <div className="space-y-5">
-          {/* Beginner Mode: Top 3 Clearest Setups Today Starter Strip */}
-          {isBeginner && topBeginnerPicks.length > 0 && (
-            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-              <div className="px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-blue-600 shrink-0" />
-                  <h3 className="text-xs font-semibold text-slate-900">
-                    Top 3 Clearest Setups Today
-                  </h3>
-                  <span className="text-xs text-slate-500">
-                    · Filtered for high clarity, fresh zones, and at least 1.5× reward vs risk
-                  </span>
+        <div className="space-y-4">
+          {/* Calm Unified Filter, View Switcher & X-Ray Toggle Bar */}
+          <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 space-y-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+              {/* Left: Side Tabs + Search */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                {scannerViewMode === 'cards' && (
+                  <div className="flex items-center gap-0.5 p-1 bg-slate-100 rounded-lg">
+                    {(
+                      [
+                        { key: 'all', label: `All (${filteredBullBoard.length + filteredBearBoard.length})` },
+                        { key: 'bullish', label: `Buy (${filteredBullBoard.length})` },
+                        { key: 'bearish', label: `Sell (${filteredBearBoard.length})` },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => {
+                          setCardSideFilter(opt.key);
+                          setVisibleCardCount(12);
+                        }}
+                        className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                          cardSideFilter === opt.key
+                            ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="relative w-full sm:w-56">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={boardSearch}
+                    onChange={(e) => setBoardSearch(e.target.value)}
+                    placeholder="Search ticker or sector..."
+                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+                  />
                 </div>
+              </div>
+
+              {/* Right: Collapsible Filters, X-Ray Map Toggle, Cards|Table Switcher */}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => openLearnGuide('order_blocks')}
-                  className="text-xs font-medium text-blue-700 hover:text-blue-800 whitespace-nowrap shrink-0"
+                  onClick={() => setShowAdvancedFilters((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                    showAdvancedFilters || activeAdvancedFilterCount > 0
+                      ? 'bg-blue-50 border-blue-200 text-blue-800'
+                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                  }`}
                 >
-                  How to read these →
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>
+                    Filters{activeAdvancedFilterCount > 0 ? ` (${activeAdvancedFilterCount})` : ''}
+                  </span>
                 </button>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-200">
-                {topBeginnerPicks.map((pick) => {
-                  const c = pick.candidate;
-                  const tp = c.tradePlan!;
-                  const isBuy = pick.directionLabel === 'Buy Setup';
-                  return (
-                    <div
-                      key={c.symbol}
-                      onMouseEnter={() => schedulePrefetch(c.symbol)}
-                      className="p-4 flex flex-col justify-between gap-3 hover:bg-slate-50/70 transition-colors"
-                    >
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="text-sm font-bold text-slate-900">{c.ticker}</span>
-                            <span
-                              className={`text-xs font-semibold ${
-                                isBuy ? 'text-emerald-700' : 'text-rose-700'
-                              }`}
-                            >
-                              {pick.directionLabel}
-                            </span>
-                          </div>
-                          <span className="text-[11px] font-medium text-blue-700 shrink-0">
-                            {pick.readinessLabel}
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-600 leading-relaxed">
-                          {pick.oneLineReason}
-                        </p>
-                      </div>
 
-                      <div className="space-y-2.5">
-                        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-[11px] font-mono-tabular">
-                          <div>
-                            <div className="font-sans text-slate-500">Wait Near</div>
-                            <div className="font-semibold text-slate-900 mt-0.5">
-                              ₹{tp.entryMid.toFixed(1)}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="font-sans text-slate-500">Safety Stop</div>
-                            <div className="font-semibold text-rose-700 mt-0.5">
-                              ₹{tp.stopLoss.toFixed(1)}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="font-sans text-slate-500">Profit Goal</div>
-                            <div className="font-semibold text-emerald-700 mt-0.5">
-                              ₹{tp.target1.toFixed(1)} ({tp.riskReward1}×)
-                            </div>
-                          </div>
-                        </div>
+                <button
+                  type="button"
+                  onClick={() => setShowXrayMap((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                    showXrayMap
+                      ? 'bg-slate-900 border-slate-900 text-white'
+                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <Radar className="w-3.5 h-3.5" />
+                  <span>{showXrayMap ? 'Hide X-Ray' : 'Market X-Ray'}</span>
+                </button>
 
-                        <button
-                          type="button"
-                          onClick={() => openQuickChartPopup(c.symbol, isBuy ? 'BULLISH' : 'BEARISH')}
-                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
-                        >
-                          <CandlestickChart className="w-3.5 h-3.5" />
-                          See Chart &amp; Plain-English Plan
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
+                <div
+                  className="inline-flex items-center gap-0.5 p-0.5 bg-slate-100 rounded-lg"
+                  role="group"
+                  aria-label="Setup layout"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setScannerViewMode('cards')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                      scannerViewMode === 'cards'
+                        ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" />
+                    Cards
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScannerViewMode('table')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                      scannerViewMode === 'table'
+                        ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Table2 className="w-3.5 h-3.5" />
+                    Table
+                  </button>
+                </div>
               </div>
             </div>
-          )}
 
-          {/* Signature Order-Block.com Market X-Ray Dot Map */}
-          <div
-            className={`rounded-xl border overflow-hidden ${
-              isDarkSurface
-                ? 'bg-[#0b1220] border-slate-800 text-slate-100'
-                : 'bg-white border-slate-200 text-slate-900'
-            }`}
-          >
-            {/* Header + Hover Live Readout */}
+            {/* Collapsible Advanced Filters Tray */}
+            {showAdvancedFilters && (
+              <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-0.5 p-1 bg-slate-100 rounded-lg overflow-x-auto">
+                  {(
+                    [
+                      { key: 'all', label: 'All Triggers' },
+                      { key: 'in_zone', label: isBeginner ? 'Inside Zone' : 'In OB Zone' },
+                      { key: 'near_zone', label: isBeginner ? 'Close ≤1.5%' : 'Near ≤1.5%' },
+                      { key: 'trap', label: isBeginner ? 'Fakeout Trap' : 'Liquidity Trap' },
+                      { key: 'bos', label: isBeginner ? 'Trend Break' : 'BOS / CHoCH' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.key}
+                      type="button"
+                      onClick={() => setBoardQuickFilter(f.key)}
+                      className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                        boardQuickFilter === f.key
+                          ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+
+                <select
+                  value={sectorFilter}
+                  onChange={(e) => setSectorFilter(e.target.value)}
+                  aria-label="Filter sector"
+                  className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700"
+                >
+                  {availableSectors.map((sec) => (
+                    <option key={sec} value={sec}>
+                      {sec === 'All' ? 'All Sectors' : sec}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={boardSort}
+                  onChange={(e) => setBoardSort(e.target.value as BoardSortKey)}
+                  aria-label="Sort setups"
+                  className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700"
+                >
+                  <option value="score">
+                    {isBeginner ? 'Sort: Setup Clarity' : 'Sort: OB Quality'}
+                  </option>
+                  <option value="move">
+                    {isBeginner ? "Sort: Today's Move %" : 'Sort: Session Move %'}
+                  </option>
+                  <option value="distance">
+                    {isBeginner ? 'Sort: Closest to Zone' : 'Sort: Nearest OB Zone'}
+                  </option>
+                </select>
+
+                {activeAdvancedFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBoardQuickFilter('all');
+                      setSectorFilter('All');
+                      setBoardSort('score');
+                    }}
+                    className="text-xs font-medium text-blue-700 hover:underline ml-auto whitespace-nowrap shrink-0"
+                  >
+                    Reset Filters
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Optional Collapsible Market X-Ray Sector Dot Matrix */}
+          {showXrayMap && (
             <div
-              className={`px-5 py-3 border-b flex flex-col lg:flex-row lg:items-center justify-between gap-2 ${
-                isDarkSurface ? 'border-slate-800 bg-[#0e172a]' : 'border-slate-100 bg-slate-50/70'
+              className={`rounded-xl border overflow-hidden ${
+                isDarkSurface
+                  ? 'bg-[#0b1220] border-slate-800 text-slate-100'
+                  : 'bg-white border-slate-200 text-slate-900'
               }`}
             >
+              {/* Header + Hover Live Readout */}
+              <div
+                className={`px-5 py-3 border-b flex flex-col lg:flex-row lg:items-center justify-between gap-2 ${
+                  isDarkSurface ? 'border-slate-800 bg-[#0e172a]' : 'border-slate-100 bg-slate-50/70'
+                }`}
+              >
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs min-h-[22px]">
                 <span className="font-semibold">Market X-Ray</span>
                 <span className={isDarkSurface ? 'text-slate-600' : 'text-slate-300'}>·</span>
@@ -1700,6 +1979,18 @@ export function OrderBlockTerminalView({
                   <span className="w-2 h-2 rounded-full border-2 border-amber-400 inline-block" />{' '}
                   Trap
                 </span>
+                <button
+                  type="button"
+                  onClick={() => setChartSurface((s) => (s === 'dark' ? 'light' : 'dark'))}
+                  title="Switch X-Ray surface theme"
+                  className={`p-1 rounded border transition-colors ${
+                    isDarkSurface
+                      ? 'border-slate-700 text-slate-300 hover:bg-slate-800'
+                      : 'border-slate-200 text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {isDarkSurface ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+                </button>
               </div>
             </div>
 
@@ -1909,79 +2200,123 @@ export function OrderBlockTerminalView({
                 </div>
               </div>
             )}
-          </div>
-
-          {/* Ranking Boards Filter Bar */}
-          <div className="bg-white border border-slate-200 rounded-xl px-4 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-            <div className="relative w-full lg:w-64">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={boardSearch}
-                onChange={(e) => setBoardSearch(e.target.value)}
-                placeholder="Filter ticker or sector..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
-              />
             </div>
+          )}
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-0.5 p-1 bg-slate-100 rounded-lg overflow-x-auto">
-                {(
-                  [
-                    { key: 'all', label: 'All' },
-                    { key: 'in_zone', label: isBeginner ? 'Inside Zone' : 'In OB Zone' },
-                    { key: 'near_zone', label: isBeginner ? 'Close ≤1.5%' : 'Near ≤1.5%' },
-                    { key: 'trap', label: isBeginner ? 'Fakeout Trap' : 'Liquidity Trap' },
-                    { key: 'bos', label: isBeginner ? 'Trend Break' : 'BOS / CHoCH' },
-                  ] as const
-                ).map((f) => (
-                  <button
-                    key={f.key}
-                    type="button"
-                    onClick={() => setBoardQuickFilter(f.key)}
-                    className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                      boardQuickFilter === f.key
-                        ? 'bg-white text-slate-900 shadow-xs font-semibold'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
+          {/* DEFAULT VIEW: SIMPLE BUY / SELL SETUP CARDS */}
+          {scannerViewMode === 'cards' ? (
+            scanLoading && !scanData ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="bg-white border border-slate-200 rounded-xl p-4 h-52 animate-pulse space-y-3"
                   >
-                    {f.label}
-                  </button>
+                    <div className="flex justify-between">
+                      <div className="h-4 w-28 bg-slate-100 rounded" />
+                      <div className="h-4 w-16 bg-slate-100 rounded" />
+                    </div>
+                    <div className="h-1.5 bg-slate-100 rounded-full" />
+                    <div className="h-8 bg-slate-100 rounded" />
+                    <div className="grid grid-cols-4 gap-2 pt-2">
+                      <div className="h-8 bg-slate-100 rounded" />
+                      <div className="h-8 bg-slate-100 rounded" />
+                      <div className="h-8 bg-slate-100 rounded" />
+                      <div className="h-8 bg-slate-100 rounded" />
+                    </div>
+                  </div>
                 ))}
               </div>
+            ) : unifiedCardCandidates.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-xl py-12 px-5 text-center space-y-2.5">
+                <div className="text-sm font-semibold text-slate-900">
+                  No Buy or Sell setups match your current filters
+                </div>
+                <p className="text-xs text-slate-500">
+                  Try clearing your search, switching back to All F&amp;O, or resetting advanced filters.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCardSideFilter('all');
+                    setBoardSearch('');
+                    setBoardQuickFilter('all');
+                    setSectorFilter('All');
+                    setUniverseScope('all');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 whitespace-nowrap shrink-0"
+                >
+                  Reset All Filters
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {unifiedCardCandidates.slice(0, visibleCardCount).map((candidate) => (
+                    <BuySellSetupCard
+                      key={candidate.symbol}
+                      candidate={candidate}
+                      isBeginner={isBeginner}
+                      isBookmarked={savedSymbolSet.has(candidate.symbol.toUpperCase())}
+                      bookmarkBusy={busyActionKey === `bm_${candidate.symbol}`}
+                      onHoverPrefetch={schedulePrefetch}
+                      onInspect={(c) =>
+                        openQuickChartPopup(c.symbol, c.bias === 'BEARISH' ? 'BEARISH' : 'BULLISH')
+                      }
+                      onBookmark={(c) => void handleBookmarkCandidate(c)}
+                    />
+                  ))}
+                </div>
 
-              <select
-                value={boardSort}
-                onChange={(e) => setBoardSort(e.target.value as BoardSortKey)}
-                aria-label="Sort ranking boards"
-                className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-700"
-              >
-                <option value="score">
-                  {isBeginner ? 'Sort: Setup Clarity' : 'Sort: OB Quality'}
-                </option>
-                <option value="move">
-                  {isBeginner ? "Sort: Today's Move %" : 'Sort: Session Move %'}
-                </option>
-                <option value="distance">
-                  {isBeginner ? 'Sort: Closest to Zone' : 'Sort: Nearest OB Zone'}
-                </option>
-              </select>
+                {unifiedCardCandidates.length > visibleCardCount && (
+                  <div className="flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => setVisibleCardCount((n) => n + 12)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0"
+                    >
+                      Show More Setups ({unifiedCardCandidates.length - visibleCardCount} remaining)
+                    </button>
+                  </div>
+                )}
+              </div>
+            )
+          ) : (
+            /* PRO / FULL TABLE VIEW: DUAL BULLISH & BEARISH RANKING BOARDS */
+            <div className="space-y-4">
+              {isBeginner && topBeginnerPicks.length > 0 && (
+                <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 text-slate-700">
+                    <Sparkles className="w-4 h-4 text-blue-600 shrink-0" />
+                    <span>
+                      Prefer a calmer layout? Switch back to{' '}
+                      <strong className="text-slate-900">Cards</strong> view above for clear Buy/Sell cards.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openLearnGuide('order_blocks')}
+                    className="text-xs font-medium text-blue-700 hover:text-blue-800 whitespace-nowrap shrink-0"
+                  >
+                    Open Learn Guide →
+                  </button>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+                {renderRankingBoard(
+                  isBeginner ? 'Top Buy Zones' : 'Bullish Order Block Leaders',
+                  'BULLISH',
+                  filteredBullBoard
+                )}
+                {renderRankingBoard(
+                  isBeginner ? 'Top Sell Zones' : 'Bearish Order Block Leaders',
+                  'BEARISH',
+                  filteredBearBoard
+                )}
+              </div>
             </div>
-          </div>
-
-          {/* Dual Bullish & Bearish Order Block Ranking Boards */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-            {renderRankingBoard(
-              isBeginner ? 'Top Buy Zones' : 'Bullish Order Block Leaders',
-              'BULLISH',
-              filteredBullBoard
-            )}
-            {renderRankingBoard(
-              isBeginner ? 'Top Sell Zones' : 'Bearish Order Block Leaders',
-              'BEARISH',
-              filteredBearBoard
-            )}
-          </div>
+          )}
         </div>
       )}
 
