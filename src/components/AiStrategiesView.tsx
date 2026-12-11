@@ -32,6 +32,7 @@ import { formatINR, formatPercent } from '../utils/portfolioAnalytics';
 import { useExperienceMode } from '../contexts/ExperienceModeContext';
 import { buildStrategyBeginnerSummary } from '../utils/beginnerIntelligence';
 import { TermExplainer } from './TermExplainer';
+import { apiFetch, readApiError } from '../utils/apiClient';
 
 type StrategySortKey =
   | 'ticker'
@@ -79,10 +80,9 @@ export function AiStrategiesView({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/strategies');
+      const res = await apiFetch('/api/strategies');
       if (!res.ok) {
-        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(errBody.error || 'Failed to load AI strategy baskets.');
+        throw new Error(await readApiError(res, 'Failed to load AI strategy baskets.'));
       }
       const json = (await res.json()) as AiStrategiesResponse;
       setData(json);

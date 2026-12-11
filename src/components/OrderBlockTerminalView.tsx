@@ -43,6 +43,7 @@ import type {
   SavedObSetupRecord,
 } from '../types/market';
 import { formatINR, formatPercent } from '../utils/portfolioAnalytics';
+import { apiFetch, readApiError } from '../utils/apiClient';
 import { useExperienceMode } from '../contexts/ExperienceModeContext';
 import {
   buildObTradeStory,
@@ -357,12 +358,11 @@ export function OrderBlockTerminalView({
 
       const job = (async (): Promise<ObChartResponse | null> => {
         const refreshParam = forceRefresh ? '&refresh=1' : '';
-        const res = await fetch(
+        const res = await apiFetch(
           `/api/order-blocks/chart/${encodeURIComponent(sym)}?timeframe=${encodeURIComponent(tf)}${refreshParam}`
         );
         if (!res.ok) {
-          const body = (await res.json().catch(() => ({}))) as { error?: string };
-          throw new Error(body.error || `Unable to load SMC chart for ${sym}.`);
+          throw new Error(await readApiError(res, `Unable to load SMC chart for ${sym}.`));
         }
         const data = (await res.json()) as ObChartResponse;
         chartCacheRef.current.set(key, { data, ts: Date.now() });
@@ -417,7 +417,7 @@ export function OrderBlockTerminalView({
       setScanLoading(true);
       setScanError(null);
       try {
-        const res = await fetch('/api/order-blocks/scan', {
+        const res = await apiFetch('/api/order-blocks/scan', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -428,8 +428,7 @@ export function OrderBlockTerminalView({
           }),
         });
         if (!res.ok) {
-          const body = (await res.json().catch(() => ({}))) as { error?: string };
-          throw new Error(body.error || 'Unable to scan NSE F&O Order Blocks.');
+          throw new Error(await readApiError(res, 'Unable to scan NSE F&O Order Blocks.'));
         }
         const data = (await res.json()) as ObScanResponse;
         if (reqId !== scanReqIdRef.current) return;

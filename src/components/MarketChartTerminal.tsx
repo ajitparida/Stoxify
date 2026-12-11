@@ -142,9 +142,9 @@ export function MarketChartTerminal({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/market/chart/${encodeURIComponent(sym)}?range=${r}`);
+      const res = await apiFetch(`/api/market/chart/${encodeURIComponent(sym)}?range=${r}`);
       if (!res.ok) {
-        throw new Error(`Unable to load chart for ${sym}`);
+        throw new Error(await readApiError(res, `Unable to load chart for ${sym}`));
       }
       const data = (await res.json()) as ChartResponse;
       setChartData(data);
@@ -275,7 +275,7 @@ export function MarketChartTerminal({
     if (!searchOpen) return;
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/market/search?q=${encodeURIComponent(searchQuery)}`);
+        const res = await apiFetch(`/api/market/search?q=${encodeURIComponent(searchQuery)}`);
         if (res.ok) {
           const json = (await res.json()) as { results: SearchResultItem[] };
           setSearchResults(json.results || []);
@@ -984,9 +984,9 @@ export function MarketChartTerminal({
                     <span className="text-xs font-semibold text-slate-900">
                       Live Fundamentals &amp; Earnings Calendar
                     </span>
-                    <span className="text-[10px] font-medium text-slate-500">
+                    <span className="text-[10px] font-medium text-slate-500 font-mono-tabular">
                       ({outlook.fundamentals.source === 'live_yahoo'
-                        ? 'Live Yahoo Finance'
+                        ? `Live Yahoo · ${outlook.fundamentals.fetchedAt.slice(0, 10)}`
                         : 'Catalog Baseline'})
                     </span>
                   </div>
@@ -1128,18 +1128,37 @@ export function MarketChartTerminal({
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
               <div className="lg:col-span-2 p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className={`px-2.5 py-1 text-xs font-bold border rounded-md ${
-                        outlook.rating === 'BUY'
-                          ? 'bg-green-50 text-green-800 border-green-200'
-                          : outlook.rating === 'EXIT'
-                          ? 'bg-red-50 text-red-800 border-red-200'
-                          : 'bg-amber-50 text-amber-800 border-amber-200'
-                      }`}
-                    >
-                      {outlook.rating}
-                    </span>
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    {(() => {
+                      const isEvidenceBuy =
+                        outlook.rating === 'BUY' &&
+                        outlook.calibration?.validationTier === 'EVIDENCE_BACKED';
+                      const isLowValBuy = outlook.rating === 'BUY' && !isEvidenceBuy;
+                      return (
+                        <span
+                          title={outlook.calibration?.validationReason}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold border rounded-md whitespace-nowrap ${
+                            isEvidenceBuy
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                              : isLowValBuy
+                              ? 'bg-amber-50 text-amber-900 border-amber-300'
+                              : outlook.rating === 'EXIT'
+                              ? 'bg-red-50 text-red-800 border-red-200'
+                              : 'bg-slate-100 text-slate-800 border-slate-200'
+                          }`}
+                        >
+                          {isEvidenceBuy && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />}
+                          {isLowValBuy && <AlertTriangle className="w-3.5 h-3.5 text-amber-700" />}
+                          <span>
+                            {isEvidenceBuy
+                              ? 'BUY · Evidence-Backed'
+                              : isLowValBuy
+                              ? 'BUY · Low Validation'
+                              : outlook.rating}
+                          </span>
+                        </span>
+                      );
+                    })()}
                     {outlook.confidence ? (
                       <span className="text-xs font-mono-tabular text-slate-600">
                         <span
@@ -1174,66 +1193,92 @@ export function MarketChartTerminal({
                   <span className="font-semibold text-slate-700">Key Risk: </span>
                   {outlook.keyRisk}
                 </div>
-                {outlook.calibration && (
-                  <div className="pt-2.5 mt-1 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-slate-600">
-                      <span className="font-semibold text-slate-800">10Y Empirical Calibration:</span>
-                      {outlook.calibration.calibratedWinProb3M !== null && (
-                        <span className="font-mono-tabular">
-                          3M Calibrated Odds{' '}
-                          <span className="font-bold text-blue-700">
-                            {outlook.calibration.calibratedWinProb3M.toFixed(0)}%
-                          </span>
-                          <span className="text-slate-400">
-                            {' '}
-                            (bucket {outlook.calibration.rawConfidenceBucket}, n=
-                            {outlook.calibration.oosSampleCount} OOS)
-                          </span>
-                        </span>
-                      )}
-                      {outlook.calibration.stockEdgeTier && (
-                        <>
-                          <span className="text-slate-300">·</span>
-                          <span>
-                            Stock Edge{' '}
-                            <span
-                              className={`font-semibold ${
-                                outlook.calibration.stockEdgeTier === 'Strong'
-                                  ? 'text-green-700'
-                                  : outlook.calibration.stockEdgeTier === 'Moderate'
-                                  ? 'text-blue-700'
-                                  : outlook.calibration.stockEdgeTier === 'Weak'
-                                  ? 'text-red-700'
-                                  : 'text-slate-700'
-                              }`}
-                            >
-                              {outlook.calibration.stockEdgeTier}
-                            </span>
-                            {outlook.calibration.stockExcessReturn3M !== null && (
-                              <span className="font-mono-tabular text-slate-500">
-                                {' '}
-                                ({formatPercent(outlook.calibration.stockExcessReturn3M)} vs Nifty
-                                {outlook.calibration.stockProfitFactor !== null
-                                  ? `, PF ${outlook.calibration.stockProfitFactor.toFixed(2)}x`
-                                  : ''}
-                                )
+                {outlook.calibration && (() => {
+                  const cal = outlook.calibration;
+                  const bucketN = cal.bucketOosCount ?? cal.oosSampleCount;
+                  const hasCi =
+                    cal.calibratedCiLow3M !== null &&
+                    cal.calibratedCiLow3M !== undefined &&
+                    cal.calibratedCiHigh3M !== null &&
+                    cal.calibratedCiHigh3M !== undefined;
+                  return (
+                    <div className="pt-2.5 mt-1 border-t border-slate-200/80 space-y-1 text-[11px]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-slate-600">
+                          <span className="font-semibold text-slate-800">10Y Empirical Calibration:</span>
+                          {cal.calibratedWinProb3M !== null && (
+                            <span className="font-mono-tabular">
+                              3M Cal. Odds{' '}
+                              <span className="font-bold text-blue-700">
+                                {cal.calibratedWinProb3M.toFixed(0)}%
                               </span>
-                            )}
-                          </span>
-                        </>
-                      )}
+                              <span className="text-slate-500">
+                                {' '}
+                                ({hasCi
+                                  ? `95% CI ${cal.calibratedCiLow3M!.toFixed(0)}–${cal.calibratedCiHigh3M!.toFixed(0)}%, `
+                                  : ''}
+                                bucket {cal.rawConfidenceBucket}, n={bucketN} OOS)
+                              </span>
+                            </span>
+                          )}
+                          {cal.stockEdgeTier && (
+                            <>
+                              <span className="text-slate-300">·</span>
+                              <span>
+                                Stock Edge{' '}
+                                <span
+                                  className={`font-semibold ${
+                                    cal.stockEdgeTier === 'Strong'
+                                      ? 'text-green-700'
+                                      : cal.stockEdgeTier === 'Moderate'
+                                      ? 'text-blue-700'
+                                      : cal.stockEdgeTier === 'Weak'
+                                      ? 'text-red-700'
+                                      : 'text-slate-700'
+                                  }`}
+                                >
+                                  {cal.stockEdgeTier}
+                                </span>
+                                {cal.stockExcessReturn3M !== null && (
+                                  <span className="font-mono-tabular text-slate-500">
+                                    {' '}
+                                    ({formatPercent(cal.stockExcessReturn3M)} vs Nifty
+                                    {cal.stockProfitFactor !== null
+                                      ? `, PF ${cal.stockProfitFactor.toFixed(2)}x`
+                                      : ''}
+                                    )
+                                  </span>
+                                )}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        {onInspectBacktest && (
+                          <button
+                            type="button"
+                            onClick={() => onInspectBacktest(outlook.symbol)}
+                            className="font-medium text-blue-700 hover:underline whitespace-nowrap shrink-0"
+                          >
+                            10Y Signal Audit →
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] text-slate-500 font-mono-tabular">
+                        <span>
+                          Backtest {cal.backtestPeriodLabel ?? cal.sampleHorizonLabel} · Train ≤
+                          {cal.trainCutoffDate ?? '2023-12-31'} · {cal.methodologyTag}
+                        </span>
+                        {outlook.rating === 'BUY' &&
+                          cal.validationTier === 'LOW_VALIDATION' &&
+                          cal.validationReason && (
+                            <span className="font-sans text-amber-800 font-medium">
+                              Low validation: {cal.validationReason}
+                            </span>
+                          )}
+                      </div>
                     </div>
-                    {onInspectBacktest && (
-                      <button
-                        type="button"
-                        onClick={() => onInspectBacktest(outlook.symbol)}
-                        className="font-medium text-blue-700 hover:underline whitespace-nowrap shrink-0"
-                      >
-                        10Y Signal Audit →
-                      </button>
-                    )}
-                  </div>
-                )}
+                  );
+                })()}
               </div>
 
               <div className="p-4 bg-white border border-slate-200 rounded-lg flex flex-col justify-between gap-3">

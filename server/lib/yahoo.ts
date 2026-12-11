@@ -3,9 +3,11 @@ export const YAHOO_HOSTS = [
   'https://query2.finance.yahoo.com',
 ] as const;
 
+export const YAHOO_USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+
 export const YAHOO_HEADERS: Record<string, string> = {
-  'User-Agent':
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  'User-Agent': YAHOO_USER_AGENT,
   Accept: 'application/json',
 };
 

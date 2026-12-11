@@ -42,6 +42,7 @@ import type {
   SavedSipBasketSleeve,
 } from '../types/market';
 import { formatINR, formatPercent } from '../utils/portfolioAnalytics';
+import { apiFetch, readApiError } from '../utils/apiClient';
 
 interface MfSipBasketsViewProps {
   savedBaskets: SavedSipBasketRecord[];
@@ -273,10 +274,9 @@ export function MfSipBasketsView({
     else setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/mf/baskets${forceRefresh ? '?refresh=1' : ''}`);
+      const res = await apiFetch(`/api/mf/baskets${forceRefresh ? '?refresh=1' : ''}`);
       if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(body.error || 'Failed to load dynamic mutual fund SIP baskets.');
+        throw new Error(await readApiError(res, 'Failed to load dynamic mutual fund SIP baskets.'));
       }
       const json = (await res.json()) as MfSipBasketsResponse;
       setBasketsData(json);
@@ -328,7 +328,7 @@ export function MfSipBasketsView({
     const timer = setTimeout(async () => {
       setSwapSearching(true);
       try {
-        const res = await fetch(`/api/mf/search?q=${encodeURIComponent(q)}`);
+        const res = await apiFetch(`/api/mf/search?q=${encodeURIComponent(q)}`);
         if (res.ok) {
           const data = (await res.json()) as { results?: MfSearchResult[] };
           const list = (data.results ?? []).filter((r) => r.optionType === 'Growth');
@@ -354,7 +354,7 @@ export function MfSipBasketsView({
     const timer = setTimeout(async () => {
       setCustomAddSearching(true);
       try {
-        const res = await fetch(`/api/mf/search?q=${encodeURIComponent(q)}`);
+        const res = await apiFetch(`/api/mf/search?q=${encodeURIComponent(q)}`);
         if (res.ok) {
           const data = (await res.json()) as { results?: MfSearchResult[] };
           const list = (data.results ?? []).filter((r) => r.optionType === 'Growth');
@@ -498,7 +498,7 @@ export function MfSipBasketsView({
         color: s.color,
       }));
 
-      const res = await fetch('/api/mf/baskets/simulate', {
+      const res = await apiFetch('/api/mf/baskets/simulate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -509,8 +509,7 @@ export function MfSipBasketsView({
         }),
       });
       if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(body.error || 'Could not simulate swapped mutual fund.');
+        throw new Error(await readApiError(res, 'Could not simulate swapped mutual fund.'));
       }
       const data = (await res.json()) as { basket: ComputedMfSipBasket };
       if (activeBasket.templateId === 'custom') {
@@ -604,7 +603,7 @@ export function MfSipBasketsView({
     setSimulatingCustom(true);
     setCustomError(null);
     try {
-      const res = await fetch('/api/mf/baskets/simulate', {
+      const res = await apiFetch('/api/mf/baskets/simulate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -623,8 +622,7 @@ export function MfSipBasketsView({
         }),
       });
       if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(body.error || 'Custom basket simulation failed.');
+        throw new Error(await readApiError(res, 'Custom basket simulation failed.'));
       }
       const data = (await res.json()) as { basket: ComputedMfSipBasket };
       setCustomSimulated(data.basket);

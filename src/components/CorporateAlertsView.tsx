@@ -278,7 +278,7 @@ export function CorporateAlertsView({
   const fetchWhatsAppStatus = useCallback(async () => {
     setWaStatusLoading(true);
     try {
-      const res = await fetch('/api/alerts/whatsapp/status');
+      const res = await apiFetch('/api/alerts/whatsapp/status');
       if (res.ok) {
         const data = (await res.json()) as WhatsAppConfigStatusResponse;
         setWaStatus(data);
@@ -295,7 +295,7 @@ export function CorporateAlertsView({
       setFeedLoading(true);
       setFeedError(null);
       try {
-        const res = await fetch('/api/alerts/feed', {
+        const res = await apiFetch('/api/alerts/feed', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -308,8 +308,7 @@ export function CorporateAlertsView({
           }),
         });
         if (!res.ok) {
-          const body = (await res.json().catch(() => ({}))) as { error?: string };
-          throw new Error(body.error || 'Unable to load live exchange filings.');
+          throw new Error(await readApiError(res, 'Unable to load live exchange filings.'));
         }
         const data = (await res.json()) as CorporateAlertsFeedResponse;
         setFeed(data);
@@ -350,7 +349,7 @@ export function CorporateAlertsView({
     const timer = window.setTimeout(async () => {
       setTickerSearching(true);
       try {
-        const res = await fetch(`/api/market/search?q=${encodeURIComponent(q)}`);
+        const res = await apiFetch(`/api/market/search?q=${encodeURIComponent(q)}`);
         if (res.ok) {
           const data = (await res.json()) as { results?: SearchResultItem[] };
           setTickerResults((data.results || []).slice(0, 6));

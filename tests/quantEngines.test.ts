@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { computeConfidenceBreakdown } from '../server/confidenceEngineService.ts';
-import { runDeterministicValidationSuite } from '../server/historicalBacktestService.ts';
+import {
+  CONFIDENCE_ALGORITHM_VERSION,
+  computeConfidenceBreakdown,
+} from '../server/confidenceEngineService.ts';
+import {
+  computeCalibrationReport,
+  evaluateSignalValidationTier,
+  runDeterministicValidationSuite,
+} from '../server/historicalBacktestService.ts';
 import {
   evaluateTieredExitLoadPct,
   resolveSchemeCostProfile,
 } from '../server/schemeMetadataCatalog.ts';
+import type { BacktestSignalRecord } from '../src/types/market.ts';
 
 describe('server/confidenceEngineService', () => {
   it('scores strong uptrend + healthy fundamentals much higher than broken downtrend', () => {
@@ -25,6 +33,7 @@ describe('server/confidenceEngineService', () => {
       sector: 'IT Services',
       applyRiskDeductions: true,
       fundamentalsSource: 'live_yahoo',
+      fundamentalDataDate: '2026-12-11',
       fundamentals: {
         trailingPE: 24,
         forwardPE: 21,
@@ -70,6 +79,41 @@ describe('server/confidenceEngineService', () => {
     expect(bearish.overallScore).toBeGreaterThanOrEqual(0);
     expect(bearish.overallScore).toBeLessThan(45);
     expect(bullish.overallScore).toBeGreaterThan(bearish.overallScore + 25);
+    expect(bullish.algorithmVersion).toBe(CONFIDENCE_ALGORITHM_VERSION);
+    expect(bullish.dataCompletenessPct).toBe(100);
+    expect(bullish.inputsAvailable).toBe(12);
+    expect(bullish.inputsTotal).toBe(12);
+    expect(bullish.fundamentalDataDate).toBe('2026-12-11');
+  });
+
+  it('tracks partial input completeness accurately when fundamental ratios are missing', () => {
+    const partial = computeConfidenceBreakdown({
+      price: 500,
+      sma50: 480,
+      sma200: 450,
+      rsi14: 55,
+      volumeRatio: 1.0,
+      return1M: 4.0,
+      return6M: 12.0,
+      niftyReturn6M: 6.0,
+      sector: 'Industrials',
+      fundamentalsSource: 'catalog_fallback',
+      fundamentalDataDate: null,
+      fundamentals: {
+        trailingPE: 25,
+        roePct: null,
+        roceProxyPct: null,
+        revenueGrowthPct: null,
+        earningsGrowthPct: null,
+        operatingMarginPct: null,
+        debtToEquity: null,
+      },
+    });
+
+    expect(partial.inputsAvailable).toBe(7);
+    expect(partial.inputsTotal).toBe(12);
+    expect(partial.dataCompletenessPct).toBe(58);
+    expect(partial.fundamentalDataDate).toBeNull();
   });
 });
 
@@ -112,7 +156,7 @@ describe('server/schemeMetadataCatalog', () => {
   });
 });
 
-describe('server/historicalBacktestService self-test', () => {
+describe('server/historicalBacktestService self-test & calibration integrity', () => {
   it('passes all deterministic walk-forward backtest invariants', () => {
     const report = runDeterministicValidationSuite();
     expect(report.failed).toBe(0);
@@ -121,5 +165,112 @@ describe('server/historicalBacktestService self-test', () => {
     for (const c of report.cases) {
       expect(c.pass).toBe(true);
     }
+  });
+
+  it('distinguishes Evidence-Backed BUY vs Low-Validation BUY based on sample size, edge, and completeness', () => {
+    const strong = evaluateSignalValidationTier({
+      calibratedWinProb3M: 64,
+      bucketOosCount: 45,
+      stockEdgeTier: 'Strong',
+      dataCompletenessPct: 92,
+    });
+    expect(strong.validationTier).toBe('EVIDENCE_BACKED');
+
+    const smallSample = evaluateSignalValidationTier({
+      calibratedWinProb3M: 72,
+      bucketOosCount: 18,
+      stockEdgeTier: 'Strong',
+      dataCompletenessPct: 100,
+    });
+    expect(smallSample.validationTier).toBe('LOW_VALIDATION');
+    expect(smallSample.validationReason).toContain('n=18 < 30');
+
+    const weakEdge = evaluateSignalValidationTier({
+      calibratedWinProb3M: 60,
+      bucketOosCount: 52,
+      stockEdgeTier: 'Weak',
+      dataCompletenessPct: 100,
+    });
+    expect(weakEdge.validationTier).toBe('LOW_VALIDATION');
+    expect(weakEdge.validationReason).toContain('Weak 10Y');
+
+    const incompleteData = evaluateSignalValidationTier({
+      calibratedWinProb3M: 62,
+      bucketOosCount: 40,
+      stockEdgeTier: 'Moderate',
+      dataCompletenessPct: 60,
+    });
+    expect(incompleteData.validationTier).toBe('LOW_VALIDATION');
+    expect(incompleteData.validationReason).toContain('60% < 75%');
+  });
+
+  it('isolates OOS bucket excess return from TRAIN observations and bounds 95% Wilson CI', () => {
+    const makeSig = (
+      id: string,
+      split: 'TRAIN' | 'OOS',
+      won: boolean,
+      excessReturnPct: number
+    ): BacktestSignalRecord => ({
+      id,
+      symbol: 'TEST.NS',
+      ticker: 'TEST',
+      companyName: 'Test Ltd',
+      sector: 'IT Services',
+      signalDate: split === 'TRAIN' ? '2022-06-01' : '2025-06-01',
+      entryDate: split === 'TRAIN' ? '2022-06-02' : '2025-06-02',
+      entryPrice: 100,
+      signalClosePrice: 100,
+      verdict: 'BUY',
+      conviction: 'High',
+      rawConfidence: 78,
+      calibratedProb3M: null,
+      targetPrice: 118,
+      stopLossPrice: 91,
+      rsi14: 60,
+      betaEst: 1.0,
+      split,
+      outcomes: {
+        '63': {
+          horizonDays: 63,
+          horizonLabel: '3M',
+          status: 'HORIZON_EXPIRED',
+          firstHit: 'NONE',
+          exitDate: '2025-09-01',
+          exitPrice: won ? 110 : 95,
+          daysHeld: 63,
+          grossPriceReturnPct: won ? 10 : -5,
+          netPriceReturnPct: won ? 9.7 : -5.3,
+          grossTotalReturnPct: won ? 10 : -5,
+          netTotalReturnPct: won ? 9.7 : -5.3,
+          niftyReturnPct: 2,
+          excessReturnPct,
+          maxDrawdownPct: 3,
+          maxFavorableExcursionPct: 12,
+          won,
+          exitAvoidedLoss: null,
+        },
+      },
+    });
+
+    const signals: BacktestSignalRecord[] = [
+      // TRAIN signals have huge +50% excess return — should NOT contaminate OOS avgExcessReturnPct
+      makeSig('t1', 'TRAIN', true, 50),
+      makeSig('t2', 'TRAIN', true, 50),
+      // OOS signals have -2% excess return
+      makeSig('o1', 'OOS', true, -2),
+      makeSig('o2', 'OOS', false, -2),
+      makeSig('o3', 'OOS', true, -2),
+      makeSig('o4', 'OOS', false, -2),
+    ];
+
+    const report = computeCalibrationReport(signals, 63, '3M');
+    const bucket75_85 = report.buckets.find((b) => b.bucketLabel === '75–85');
+    expect(bucket75_85).toBeDefined();
+    expect(bucket75_85!.oosCount).toBe(4);
+    expect(bucket75_85!.avgExcessReturnPct).toBe(-2);
+    expect(bucket75_85!.oosCiLowPct).not.toBeNull();
+    expect(bucket75_85!.oosCiHighPct).not.toBeNull();
+    expect(bucket75_85!.oosCiLowPct!).toBeLessThan(50);
+    expect(bucket75_85!.oosCiHighPct!).toBeGreaterThan(50);
   });
 });

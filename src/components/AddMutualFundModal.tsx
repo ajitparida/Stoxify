@@ -7,6 +7,7 @@ import type {
   MfSearchResult,
   MutualFundHoldingRecord,
 } from '../types/market';
+import { apiFetch } from '../utils/apiClient';
 
 interface AddMutualFundModalProps {
   open: boolean;
@@ -149,7 +150,7 @@ export function AddMutualFundModal({
     const timer = setTimeout(async () => {
       setSearching(true);
       try {
-        const res = await fetch(`/api/mf/search?q=${encodeURIComponent(trimmed)}`);
+        const res = await apiFetch(`/api/mf/search?q=${encodeURIComponent(trimmed)}`);
         const data = (await res.json()) as { results?: MfSearchResult[] };
         setSearchResults(data.results || []);
       } catch {

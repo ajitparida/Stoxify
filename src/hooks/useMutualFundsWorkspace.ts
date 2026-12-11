@@ -109,7 +109,7 @@ export function useMutualFundsWorkspace(
     setLoadingMfAnalysis(true);
     setMfAnalysisError(null);
     try {
-      const res = await fetch('/api/mf/analyze', {
+      const res = await apiFetch('/api/mf/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -119,8 +119,7 @@ export function useMutualFundsWorkspace(
         }),
       });
       if (!res.ok) {
-        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(errBody.error || 'AMFI mutual fund analytics unavailable.');
+        throw new Error(await readApiError(res, 'AMFI mutual fund analytics unavailable.'));
       }
       const data = (await res.json()) as MutualFundAnalysisResponse;
       setMfAnalysis(data);

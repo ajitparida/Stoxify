@@ -49,6 +49,7 @@ import type { ChartOverlayLevels } from './MarketChartTerminal';
 import { formatINR, formatPercent } from '../utils/portfolioAnalytics';
 import { useExperienceMode } from '../contexts/ExperienceModeContext';
 import { TermExplainer } from './TermExplainer';
+import { apiFetch, readApiError } from '../utils/apiClient';
 
 export type BacktestSubTab = 'overview' | 'scorecard' | 'calibration' | 'signals';
 
@@ -261,7 +262,7 @@ export function BacktestingCalibrationView({
     setError(null);
     setActiveSavedId(null);
     try {
-      const res = await fetch('/api/backtest/run', {
+      const res = await apiFetch('/api/backtest/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -273,8 +274,7 @@ export function BacktestingCalibrationView({
         }),
       });
       if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(body.error || 'Unable to run 10-year historical backtest.');
+        throw new Error(await readApiError(res, 'Unable to run 10-year historical backtest.'));
       }
       const data = (await res.json()) as BacktestRunResult;
       setRunResult(data);
@@ -1286,9 +1286,16 @@ export function BacktestingCalibrationView({
                 </button>
                 {showDataQuality && (
                   <div className="border-t border-slate-100 p-5 space-y-4">
-                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600 leading-relaxed">
-                      <span className="font-semibold text-slate-900">Methodology Disclosure: </span>
-                      {runResult.methodologyNote}
+                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600 leading-relaxed space-y-1.5">
+                      <div>
+                        <span className="font-semibold text-slate-900">Methodology Disclosure: </span>
+                        {runResult.methodologyNote}
+                      </div>
+                      <div className="text-amber-900">
+                        <span className="font-semibold">Survivorship Caveat: </span>
+                        {runResult.survivorshipDisclosure ??
+                          'Active NSE universe only (Flagship 17 large-caps + user holdings from Yahoo Finance); delisted, suspended, and renamed historical equities are excluded, which can introduce survivorship bias in 10Y aggregate returns.'}
+                      </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <div className="relative w-52">
@@ -1738,6 +1745,23 @@ export function BacktestingCalibrationView({
                 </div>
               </div>
 
+              {/* Statistical Integrity & Survivorship Disclosure */}
+              <div className="bg-amber-50/60 border border-amber-200/80 rounded-xl px-4 py-3 text-xs text-amber-950 leading-relaxed space-y-1">
+                <div>
+                  <span className="font-semibold">Walk-Forward &amp; Look-Ahead Controls:</span>{' '}
+                  Historical signals (<span className="font-mono-tabular">{runResult.algorithmVersion ?? runResult.methodology}</span>) exclude live Yahoo fundamentals; isotonic calibration is fitted strictly on{' '}
+                  <span className="font-mono-tabular">TRAIN ≤ {activeCalibration.trainCutoffDate}</span> and evaluated out-of-sample on{' '}
+                  <span className="font-mono-tabular">OOS ({runResult.portfolioMetrics.startDate.slice(0, 4)}–{runResult.portfolioMetrics.endDate.slice(0, 4)})</span>. Buckets with{' '}
+                  <span className="font-mono-tabular">OOS n &lt; 30</span> are automatically flagged as{' '}
+                  <span className="font-semibold">Low Validation</span> on live BUY cards.
+                </div>
+                <div className="text-amber-900">
+                  <span className="font-semibold">Survivorship Bias Caveat:</span>{' '}
+                  {runResult.survivorshipDisclosure ??
+                    'Active NSE universe only (Flagship 17 large-caps + user holdings from Yahoo Finance); delisted, suspended, and renamed historical equities are excluded.'}
+                </div>
+              </div>
+
               {/* Reliability Diagram */}
               <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1867,7 +1891,7 @@ export function BacktestingCalibrationView({
                         <th className="py-2.5 px-3 text-right">OOS Actual Win %</th>
                         <th className="py-2.5 px-3 text-right">Calibrated Odds %</th>
                         <th className="py-2.5 px-3 text-right">OOS 95% Wilson CI</th>
-                        <th className="py-2.5 px-4 text-right">Avg Excess vs Nifty</th>
+                        <th className="py-2.5 px-4 text-right">OOS Excess vs Nifty</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -2111,7 +2135,11 @@ export function BacktestingCalibrationView({
                                 {s.rawConfidence.toFixed(0)}%
                               </div>
                               <div className="text-[10px] text-blue-700">
-                                Cal {s.calibratedProb3M !== null ? `${s.calibratedProb3M.toFixed(0)}%` : '—'}
+                                {s.calibratedProb3M !== null
+                                  ? `Cal ${s.calibratedProb3M.toFixed(0)}%`
+                                  : s.split === 'TRAIN'
+                                  ? 'Train (fit)'
+                                  : 'Cal —'}
                               </div>
                             </td>
                             <td className="py-2.5 px-3 text-right font-mono-tabular">

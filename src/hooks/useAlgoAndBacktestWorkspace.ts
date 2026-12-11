@@ -27,6 +27,7 @@ import type {
   ObTimeframe,
   PaperPositionSnapshot,
 } from '../types/market';
+import { apiFetch, readApiError } from '../utils/apiClient';
 import { formatINR } from '../utils/portfolioAnalytics';
 
 type ShowToastFn = (message: string, type?: 'success' | 'error') => void;
@@ -226,7 +227,7 @@ export function useAlgoAndBacktestWorkspace({
 
       setPaperEvalLoading(true);
       try {
-        const res = await fetch('/api/algo/paper-evaluate', {
+        const res = await apiFetch('/api/algo/paper-evaluate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -235,8 +236,7 @@ export function useAlgoAndBacktestWorkspace({
           }),
         });
         if (!res.ok) {
-          const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-          throw new Error(errBody.error || 'Paper engine scan failed.');
+          throw new Error(await readApiError(res, 'Paper engine scan failed.'));
         }
         const evalData = (await res.json()) as AlgoPaperEvaluateResponse;
         setPaperEvalResult(evalData);

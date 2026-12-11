@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MarketQuote } from '../types/market';
+import { apiFetch } from '../utils/apiClient';
 
 export function isIndianMarketLikelyOpen(nowDate = new Date()): boolean {
   const istMs = nowDate.getTime() + 5.5 * 60 * 60 * 1000;
@@ -67,7 +68,7 @@ export function useEquityQuotes({
         const settled = await Promise.allSettled(
           symbolChunks.map(async (chunk) => {
             const refreshParam = forceRefresh ? '&refresh=1' : '';
-            const res = await fetch(
+            const res = await apiFetch(
               `/api/market/quotes?symbols=${encodeURIComponent(chunk.join(','))}${refreshParam}`
             );
             if (!res.ok) throw new Error('Quote refresh failed');

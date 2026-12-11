@@ -515,11 +515,16 @@ export interface ConfidenceAdjustment {
 }
 
 export interface ConfidenceBreakdown {
+  algorithmVersion?: string;
   baseScore?: number;
   adjustments?: ConfidenceAdjustment[];
   totalAdjustment?: number;
   overallScore: number;
   tier: 'Strong' | 'Moderate' | 'Caution';
+  dataCompletenessPct?: number;
+  inputsAvailable?: number;
+  inputsTotal?: number;
+  fundamentalDataDate?: string | null;
   pillars: {
     trendStructure: ConfidencePillarDetail;
     relativeStrength: ConfidencePillarDetail;

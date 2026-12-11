@@ -1,5 +1,9 @@
-import { ThinkingLevel, Type } from '@google/genai';
-import { createGeminiClient } from './lib/gemini.ts';
+import { Type } from '@google/genai';
+import {
+  createGeminiClient,
+  GEMINI_MODEL_CASCADE,
+  safeParseJsonObject,
+} from './lib/gemini.ts';
 import { INDIAN_STOCK_UNIVERSE } from './indianMarketCatalog.ts';
 import {
   getQuotes,
@@ -584,34 +588,33 @@ Valid indicators:
 Valid comparators: LT, LTE, GT, GTE, CROSS_ABOVE, CROSS_BELOW.
 Keep stopLossPct (default 4), takeProfitPct (default 10), and dailyLossCapPct (default 2.5) prudent unless specified.`;
 
-  const tryCompileModel = async (
-    model: string,
-    thinkingLevel: ThinkingLevel
-  ): Promise<Partial<AlgoStrategyDraft>> => {
-    const response = await ai.models.generateContent({
-      model,
-      contents: `Compile this Indian stock trading strategy:\n"${cleanPrompt}"`,
-      config: {
-        systemInstruction,
-        responseMimeType: 'application/json',
-        responseSchema: schema,
-        thinkingConfig: { thinkingLevel },
-      },
-    });
-    const text = (response.text ?? '{}').trim();
-    return JSON.parse(text) as Partial<AlgoStrategyDraft>;
-  };
-
   try {
-    let rawDraft: Partial<AlgoStrategyDraft>;
-    try {
-      rawDraft = await tryCompileModel('gemini-4-hydrogen', ThinkingLevel.LOW);
-    } catch (primaryErr) {
-      if (isQuotaOrNetworkError(primaryErr)) {
-        rawDraft = await tryCompileModel('gemini-3.5-flash-lite', ThinkingLevel.MINIMAL);
-      } else {
-        throw primaryErr;
+    let rawDraft: Partial<AlgoStrategyDraft> | null = null;
+    let lastErr: unknown = null;
+    for (const candidate of GEMINI_MODEL_CASCADE) {
+      try {
+        const response = await ai.models.generateContent({
+          model: candidate.model,
+          contents: `Compile this Indian stock trading strategy:\n"${cleanPrompt}"`,
+          config: {
+            systemInstruction,
+            responseMimeType: 'application/json',
+            responseSchema: schema,
+            thinkingConfig: { thinkingLevel: candidate.thinkingLevel },
+          },
+        });
+        rawDraft = safeParseJsonObject<Partial<AlgoStrategyDraft>>(response.text) ?? {};
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (!isQuotaOrNetworkError(err)) {
+          throw err;
+        }
       }
+    }
+
+    if (!rawDraft) {
+      throw lastErr ?? new Error('Unable to compile strategy with Gemini.');
     }
 
     const resolvedSymbols = await resolvePromptSymbols(

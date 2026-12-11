@@ -65,7 +65,7 @@ export function ConfidenceBreakdownBar({
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2 text-xs">
           <span className="text-[11px] font-medium text-slate-500">
-            Net Confidence
+            Raw 4-Pillar Score
             {hasDeductions && (
               <span className="ml-1.5 font-mono-tabular text-[10px] text-amber-700 font-semibold">
                 (Base {baseScore.toFixed(0)}% {totalAdjustment} pts)
@@ -77,7 +77,7 @@ export function ConfidenceBreakdownBar({
               confidence.overallScore
             )}`}
           >
-            {confidence.overallScore.toFixed(1)}%
+            {confidence.overallScore.toFixed(1)}% Net
           </span>
         </div>
         <div className="grid grid-cols-4 gap-1">
@@ -115,6 +115,35 @@ export function ConfidenceBreakdownBar({
             ))}
           </div>
         )}
+        {(confidence.dataCompletenessPct !== undefined ||
+          confidence.fundamentalDataDate ||
+          confidence.algorithmVersion) && (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pt-0.5 text-[10px] text-slate-500 font-mono-tabular">
+            {confidence.dataCompletenessPct !== undefined && (
+              <span
+                className={
+                  confidence.dataCompletenessPct < 75 ? 'text-amber-700 font-semibold' : undefined
+                }
+                title="Percentage of required technical and fundamental inputs available for this score"
+              >
+                Inputs {confidence.dataCompletenessPct}%
+                {confidence.inputsAvailable !== undefined && confidence.inputsTotal !== undefined
+                  ? ` (${confidence.inputsAvailable}/${confidence.inputsTotal})`
+                  : ''}
+              </span>
+            )}
+            <span className="text-slate-300">·</span>
+            <span title="Date live fundamental ratios were retrieved from Yahoo Finance">
+              Fund. {confidence.fundamentalDataDate ?? 'Catalog'}
+            </span>
+            {confidence.algorithmVersion && (
+              <>
+                <span className="text-slate-300">·</span>
+                <span title="Deterministic scoring formula version">{confidence.algorithmVersion}</span>
+              </>
+            )}
+          </div>
+        )}
       </div>
     );
   }
@@ -124,10 +153,26 @@ export function ConfidenceBreakdownBar({
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <div className="text-xs font-semibold text-slate-900">
-            Calibrated Rule Confidence Score
+            Deterministic 4-Pillar Raw / Net Confidence Score
           </div>
           <div className="text-[11px] text-slate-500">
-            Fixed institutional weights: Trend 30% · RS vs Nifty 25% · Momentum 20% · Fundamentals 25%
+            Fixed weights: Trend 30% · RS vs Nifty 25% · Momentum 20% · Fundamentals 25%
+            {confidence.algorithmVersion && (
+              <span className="font-mono-tabular text-slate-600">
+                {' '}· {confidence.algorithmVersion}
+              </span>
+            )}
+            {confidence.dataCompletenessPct !== undefined && (
+              <span className="font-mono-tabular text-slate-600">
+                {' '}· Inputs {confidence.dataCompletenessPct}%
+                {confidence.inputsAvailable !== undefined && confidence.inputsTotal !== undefined
+                  ? ` (${confidence.inputsAvailable}/${confidence.inputsTotal})`
+                  : ''}
+              </span>
+            )}
+            <span className="font-mono-tabular text-slate-600">
+              {' '}· Fund. {confidence.fundamentalDataDate ?? 'Catalog baseline'}
+            </span>
           </div>
         </div>
         <div className="flex items-baseline gap-2.5">

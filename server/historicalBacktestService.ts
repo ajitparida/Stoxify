@@ -1,4 +1,6 @@
 import { findCatalogEntry, resolveActiveMarketSymbol } from './marketService.ts';
+import { runWithConcurrency } from './lib/concurrency.ts';
+import { YAHOO_HEADERS, YAHOO_HOSTS } from './lib/yahoo.ts';
 import type {
   AiRatingVerdict,
   BacktestCalibrationBucket,
@@ -17,8 +19,14 @@ import type {
   BacktestStockScorecard,
   BacktestUniverseMode,
   LiveCalibrationContext,
+  SignalValidationTier,
   StockEdgeTier,
 } from '../src/types/market.ts';
+
+export const BACKTEST_ALGORITHM_VERSION = 'TECH_RECONSTRUCTED_V1';
+
+export const SURVIVORSHIP_DISCLOSURE =
+  'Active NSE universe only (Flagship 17 large-caps + user holdings from Yahoo Finance); delisted, suspended, and renamed historical equities are excluded, which can introduce survivorship bias in 10Y aggregate returns.';
 
 export const FLAGSHIP_17_NSE_SYMBOLS: string[] = [
   'RELIANCE.NS',
@@ -56,12 +64,6 @@ export const TRAIN_CUTOFF_DATE = '2023-12-31';
 
 const HISTORY_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 const RUN_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
-
-const YAHOO_HEADERS = {
-  'User-Agent':
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-  Accept: 'application/json',
-};
 
 export interface HistoricalDailyBar {
   date: string; // YYYY-MM-DD
@@ -165,26 +167,6 @@ function daysBetweenIso(d1: string, d2: string): number {
   return Math.round((t2 - t1) / (24 * 3600 * 1000));
 }
 
-async function runWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  worker: (item: T, index: number) => Promise<R>
-): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let cursor = 0;
-
-  async function runner() {
-    while (cursor < items.length) {
-      const idx = cursor++;
-      results[idx] = await worker(items[idx], idx);
-    }
-  }
-
-  const workers = Array.from({ length: Math.min(limit, Math.max(1, items.length)) }, () => runner());
-  await Promise.all(workers);
-  return results;
-}
-
 async function fetchYahoo10YSeries(symbolInput: string): Promise<LoadedHistoricalSeries> {
   const symbol = resolveActiveMarketSymbol(symbolInput);
   const cached = historyCache.get(symbol);
@@ -197,7 +179,7 @@ async function fetchYahoo10YSeries(symbolInput: string): Promise<LoadedHistorica
   const companyName = catalog?.name || ticker;
   const sector = catalog?.sector || (symbol.startsWith('^') ? 'Index' : 'Equities');
 
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+  const url = `${YAHOO_HOSTS[0]}/v8/finance/chart/${encodeURIComponent(
     symbol
   )}?range=10y&interval=1d&includePrePost=false&events=div,split`;
 
@@ -1025,7 +1007,9 @@ export function computeCalibrationReport(
     }
 
     const ci = wilsonIntervalPct(oosWins, oosItems.length);
-    const allBucketExcess = [...tr.items, ...oosItems]
+    // Compute bucket excess return strictly on OOS observations (fallback to train only when OOS bucket is empty)
+    const excessSource = oosItems.length > 0 ? oosItems : tr.items;
+    const oosBucketExcess = excessSource
       .map((s) => s.outcomes[key]?.excessReturnPct)
       .filter((v): v is number => typeof v === 'number');
 
@@ -1045,7 +1029,7 @@ export function computeCalibrationReport(
       oosCalibratedProbPct: round2(oosCalProb * 100),
       oosCiLowPct: ci.low,
       oosCiHighPct: ci.high,
-      avgExcessReturnPct: mean(allBucketExcess) !== null ? round2(mean(allBucketExcess)!) : null,
+      avgExcessReturnPct: mean(oosBucketExcess) !== null ? round2(mean(oosBucketExcess)!) : null,
     };
   });
 
@@ -1657,12 +1641,16 @@ export async function run10YearBacktest(
     calibrationByHorizon[String(h.days)] = computeCalibrationReport(allSignals, h.days, h.label);
   }
 
-  // Stamp calibrated 3M win probability onto every signal from Train-fitted isotonic buckets
+  // Stamp Train-fitted calibrated 3M win probability strictly onto OOS signals (never retroactively onto TRAIN dates)
   const cal3M = calibrationByHorizon['63'];
   if (cal3M) {
     for (const sig of allSignals) {
-      const bIdx = findConfidenceBucketIndex(sig.rawConfidence);
-      sig.calibratedProb3M = cal3M.buckets[bIdx]?.oosCalibratedProbPct ?? null;
+      if (sig.split === 'OOS') {
+        const bIdx = findConfidenceBucketIndex(sig.rawConfidence);
+        sig.calibratedProb3M = cal3M.buckets[bIdx]?.oosCalibratedProbPct ?? null;
+      } else {
+        sig.calibratedProb3M = null;
+      }
     }
   }
 
@@ -1786,8 +1774,10 @@ export async function run10YearBacktest(
     runId: `bt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     label: `${universeLabel} · ${costBps} bps`,
     methodology: 'TECH_RECONSTRUCTED_V1',
+    algorithmVersion: BACKTEST_ALGORITHM_VERSION,
     methodologyNote:
-      'Zero-look-ahead technical reconstruction (200-DMA warm-up, point-in-time Nifty 50 RS, T+1 open execution, STOP_FIRST same-bar rule, NSE slippage/STT drag, dividend-adjusted Total Return). Today’s fundamentals are excluded from historical dates to prevent look-ahead leakage.',
+      'Zero-look-ahead technical reconstruction (200-DMA warm-up, point-in-time Nifty 50 RS, T+1 open execution, STOP_FIRST same-bar rule, NSE slippage/STT drag, dividend-adjusted Total Return). Today’s fundamentals are excluded from historical dates to prevent look-ahead leakage. Calibration is fitted strictly on TRAIN (≤2023-12-31) and evaluated out-of-sample (2024+).',
+    survivorshipDisclosure: SURVIVORSHIP_DISCLOSURE,
     universeMode,
     samplingFrequency,
     costBps,
@@ -1829,9 +1819,54 @@ export async function ensureBaselineBacktest(): Promise<BacktestRunResult | null
   return baselineWarmPromise;
 }
 
+export const MIN_EVIDENCE_OOS_SAMPLES = 30;
+
+export function evaluateSignalValidationTier(params: {
+  calibratedWinProb3M: number | null;
+  bucketOosCount: number;
+  stockEdgeTier: StockEdgeTier | null;
+  dataCompletenessPct?: number;
+}): { validationTier: SignalValidationTier; validationReason: string } {
+  const { calibratedWinProb3M, bucketOosCount, stockEdgeTier, dataCompletenessPct } = params;
+  const reasons: string[] = [];
+
+  if (calibratedWinProb3M === null) {
+    reasons.push('No calibrated 3M bucket odds');
+  } else if (calibratedWinProb3M < 55) {
+    reasons.push(`Modest calibrated 3M odds (${calibratedWinProb3M.toFixed(0)}% < 55%)`);
+  }
+
+  if (bucketOosCount < MIN_EVIDENCE_OOS_SAMPLES) {
+    reasons.push(`Small OOS bucket sample (n=${bucketOosCount} < ${MIN_EVIDENCE_OOS_SAMPLES})`);
+  }
+
+  if (stockEdgeTier === 'Weak') {
+    reasons.push('Weak 10Y stock-level edge');
+  }
+
+  if (typeof dataCompletenessPct === 'number' && dataCompletenessPct < 75) {
+    reasons.push(`Incomplete live inputs (${dataCompletenessPct}% < 75%)`);
+  }
+
+  if (reasons.length > 0) {
+    return {
+      validationTier: 'LOW_VALIDATION',
+      validationReason: reasons.join(' · '),
+    };
+  }
+
+  return {
+    validationTier: 'EVIDENCE_BACKED',
+    validationReason: `OOS bucket n=${bucketOosCount} · ${calibratedWinProb3M?.toFixed(0)}% calibrated 3M odds${
+      stockEdgeTier ? ` · ${stockEdgeTier} 10Y edge` : ''
+    }`,
+  };
+}
+
 export async function getLiveCalibrationForSymbol(params: {
   symbol: string;
   rawConfidence: number;
+  dataCompletenessPct?: number;
   waitMs?: number;
 }): Promise<LiveCalibrationContext | null> {
   const sym = resolveActiveMarketSymbol(params.symbol);
@@ -1859,17 +1894,45 @@ export async function getLiveCalibrationForSymbol(params: {
   const bucket1Y = cal1Y?.buckets[bucketIdx];
   const scorecard = run.stockScorecards.find((s) => s.symbol === sym) ?? null;
 
+  const bucketOosCount = bucket3M?.oosCount ?? 0;
+  const calibratedWinProb3M = bucket3M?.oosCalibratedProbPct ?? null;
+  const startYear = run.portfolioMetrics.startDate
+    ? run.portfolioMetrics.startDate.slice(0, 4)
+    : '2016';
+  const endYear = run.portfolioMetrics.endDate
+    ? run.portfolioMetrics.endDate.slice(0, 4)
+    : new Date().getUTCFullYear().toString();
+  const oosStartYear = String(Number(run.trainCutoffDate.slice(0, 4)) + 1);
+
+  const { validationTier, validationReason } = evaluateSignalValidationTier({
+    calibratedWinProb3M,
+    bucketOosCount,
+    stockEdgeTier: scorecard?.edgeTier ?? null,
+    dataCompletenessPct: params.dataCompletenessPct,
+  });
+
   return {
-    calibratedWinProb3M: bucket3M?.oosCalibratedProbPct ?? null,
+    calibratedWinProb3M,
     calibratedWinProb1Y: bucket1Y?.oosCalibratedProbPct ?? null,
+    calibratedCiLow3M: bucket3M?.oosCiLowPct ?? null,
+    calibratedCiHigh3M: bucket3M?.oosCiHighPct ?? null,
     rawConfidenceBucket: bucket3M?.bucketLabel ?? '55–65',
     oosSampleCount: cal3M.oosSampleCount,
+    bucketOosCount,
+    bucketTrainCount: bucket3M?.trainCount ?? 0,
+    bucketOosWinRate3M: bucket3M?.oosActualWinRatePct ?? null,
+    stockBuySignalCount: scorecard?.buySignals ?? 0,
     stockEdgeTier: scorecard?.edgeTier ?? null,
     stockWinRate3M: scorecard?.winRate3M ?? null,
     stockExcessReturn3M: scorecard?.avgExcessReturn3M ?? null,
     stockProfitFactor: scorecard?.profitFactor3M ?? null,
     exitAvoidanceRate3M: scorecard?.exitAvoidanceRate3M ?? null,
-    sampleHorizonLabel: '3M OOS (2024–2026)',
+    sampleHorizonLabel: `3M OOS (${oosStartYear}–${endYear})`,
+    backtestPeriodLabel: `${startYear}–${endYear} (OOS ${oosStartYear}–${endYear})`,
+    trainCutoffDate: run.trainCutoffDate,
+    survivorshipDisclosure: run.survivorshipDisclosure ?? SURVIVORSHIP_DISCLOSURE,
+    validationTier,
+    validationReason,
     methodologyTag: 'TECH_RECONSTRUCTED_V1',
     sourceRunLabel: run.label,
   };

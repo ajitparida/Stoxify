@@ -7,6 +7,7 @@ import { ConfidenceBreakdownBar, EarningsRiskTag } from './ConfidenceBreakdownBa
 import { useExperienceMode } from '../contexts/ExperienceModeContext';
 import { buildSignalBeginnerStory } from '../utils/beginnerIntelligence';
 import { TermExplainer } from './TermExplainer';
+import { apiFetch } from '../utils/apiClient';
 
 interface ResearchSignalsViewProps {
   onInspectSignalChart: (symbol: string, levels: ChartOverlayLevels) => void;
@@ -34,7 +35,7 @@ export function ResearchSignalsView({
   const fetchSignals = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/market/signals');
+      const res = await apiFetch('/api/market/signals');
       if (res.ok) {
         const data = (await res.json()) as { signals: LiveResearchSignal[] };
         setSignals(data.signals || []);

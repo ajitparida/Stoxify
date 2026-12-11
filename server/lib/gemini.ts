@@ -36,3 +36,33 @@ export function isQuotaOrRateLimitError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : typeof err === 'string' ? err : JSON.stringify(err);
   return /429|RESOURCE_EXHAUSTED|quota|rate[-_\s]?limit|retryDelay/i.test(msg);
 }
+
+/**
+ * Safely parses a JSON object from LLM text output, stripping optional markdown fences
+ * and falling back to the outermost `{ ... }` block when trailing prose is present.
+ */
+export function safeParseJsonObject<T>(rawText: string | undefined | null): T | null {
+  if (!rawText) return null;
+  const stripped = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  if (!stripped) return null;
+
+  try {
+    return JSON.parse(stripped) as T;
+  } catch {
+    const firstBrace = stripped.indexOf('{');
+    const lastBrace = stripped.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      try {
+        return JSON.parse(stripped.slice(firstBrace, lastBrace + 1)) as T;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+

@@ -115,7 +115,9 @@ export function HealthDiagnosticsView({
   const [verdictFilter, setVerdictFilter] = useState<'ALL' | 'BUY' | 'HOLD' | 'EXIT'>('ALL');
   const [auditSearch, setAuditSearch] = useState('');
   const [convictionFilter, setConvictionFilter] = useState<'ALL' | 'High' | 'Medium' | 'Low'>('ALL');
-  const [auditEdgeFilter, setAuditEdgeFilter] = useState<'ALL' | 'strong_edge' | 'flagged'>('ALL');
+  const [auditEdgeFilter, setAuditEdgeFilter] = useState<
+    'ALL' | 'evidence_buy' | 'low_validation_buy' | 'strong_edge' | 'flagged'
+  >('ALL');
   const currentTab = activeSubTab ?? internalTab;
   const setTab = (next: DiagnosticsSubTab) => {
     setInternalTab(next);
@@ -128,6 +130,18 @@ export function HealthDiagnosticsView({
   const visibleRatings = (aiAnalysis?.ratings ?? []).filter((r) => {
     if (verdictFilter !== 'ALL' && r.rating !== verdictFilter) return false;
     if (convictionFilter !== 'ALL' && r.conviction !== convictionFilter) return false;
+    if (
+      auditEdgeFilter === 'evidence_buy' &&
+      !(r.rating === 'BUY' && r.calibration?.validationTier === 'EVIDENCE_BACKED')
+    ) {
+      return false;
+    }
+    if (
+      auditEdgeFilter === 'low_validation_buy' &&
+      !(r.rating === 'BUY' && r.calibration?.validationTier !== 'EVIDENCE_BACKED')
+    ) {
+      return false;
+    }
     if (auditEdgeFilter === 'strong_edge' && r.calibration?.stockEdgeTier !== 'Strong') return false;
     if (auditEdgeFilter === 'flagged' && r.guardrailStatus !== 'FLAGGED') return false;
     const q = auditSearch.trim().toLowerCase();
@@ -522,12 +536,21 @@ export function HealthDiagnosticsView({
                 <select
                   value={auditEdgeFilter}
                   onChange={(e) =>
-                    setAuditEdgeFilter(e.target.value as 'ALL' | 'strong_edge' | 'flagged')
+                    setAuditEdgeFilter(
+                      e.target.value as
+                        | 'ALL'
+                        | 'evidence_buy'
+                        | 'low_validation_buy'
+                        | 'strong_edge'
+                        | 'flagged'
+                    )
                   }
-                  aria-label="Filter by edge or guardrail"
+                  aria-label="Filter by validation evidence, edge, or guardrail"
                   className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700"
                 >
                   <option value="ALL">Signal Filter: All</option>
+                  <option value="evidence_buy">Evidence-Backed BUY</option>
+                  <option value="low_validation_buy">Low-Validation BUY</option>
                   <option value="strong_edge">Strong 10Y Edge</option>
                   <option value="flagged">Guardrail Flagged</option>
                 </select>
@@ -559,12 +582,24 @@ export function HealthDiagnosticsView({
                 const holding = holdings.find(
                   (h) => h.symbol.toUpperCase() === item.symbol.toUpperCase()
                 );
-                const verdictClasses =
-                  item.rating === 'BUY'
-                    ? 'bg-green-50 text-green-800 border-green-200'
-                    : item.rating === 'EXIT'
-                    ? 'bg-red-50 text-red-800 border-red-200'
-                    : 'bg-amber-50 text-amber-800 border-amber-200';
+                const isEvidenceBackedBuy =
+                  item.rating === 'BUY' && item.calibration?.validationTier === 'EVIDENCE_BACKED';
+                const isLowValidationBuy =
+                  item.rating === 'BUY' && !isEvidenceBackedBuy;
+                const verdictClasses = isEvidenceBackedBuy
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                  : isLowValidationBuy
+                  ? 'bg-amber-50 text-amber-900 border-amber-300'
+                  : item.rating === 'EXIT'
+                  ? 'bg-red-50 text-red-800 border-red-200'
+                  : 'bg-slate-50 text-slate-700 border-slate-200';
+                const bucketN =
+                  item.calibration?.bucketOosCount ?? item.calibration?.oosSampleCount ?? 0;
+                const hasCi =
+                  item.calibration?.calibratedCiLow3M !== null &&
+                  item.calibration?.calibratedCiLow3M !== undefined &&
+                  item.calibration?.calibratedCiHigh3M !== null &&
+                  item.calibration?.calibratedCiHigh3M !== undefined;
 
                 return (
                   <div
@@ -622,11 +657,31 @@ export function HealthDiagnosticsView({
                             />
                           </div>
                         </div>
-                        <span
-                          className={`px-2.5 py-1 text-xs font-bold border rounded-md shrink-0 ${verdictClasses}`}
-                        >
-                          {item.rating}
-                        </span>
+                        <div className="flex flex-col items-end gap-0.5 shrink-0">
+                          <span
+                            title={
+                              isLowValidationBuy
+                                ? item.calibration?.validationReason ??
+                                  'Insufficient historical OOS calibration evidence'
+                                : item.calibration?.validationReason
+                            }
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold border rounded-md whitespace-nowrap ${verdictClasses}`}
+                          >
+                            {isEvidenceBackedBuy && (
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                            )}
+                            {isLowValidationBuy && (
+                              <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                            )}
+                            <span>
+                              {isEvidenceBackedBuy
+                                ? 'BUY · Evidence-Backed'
+                                : isLowValidationBuy
+                                ? 'BUY · Low Validation'
+                                : item.rating}
+                            </span>
+                          </span>
+                        </div>
                       </div>
 
                       {item.confidence && (
@@ -635,55 +690,86 @@ export function HealthDiagnosticsView({
                         </div>
                       )}
 
-                      {item.calibration && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 bg-slate-50 border border-slate-200/80 rounded text-[11px]">
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-slate-600">
-                            {item.calibration.calibratedWinProb3M !== null && (
-                              <span className="font-mono-tabular">
-                                3M Cal. Odds{' '}
-                                <span className="font-bold text-blue-700">
-                                  {item.calibration.calibratedWinProb3M.toFixed(0)}%
-                                </span>
-                              </span>
-                            )}
-                            {item.calibration.stockEdgeTier && (
-                              <>
-                                <span className="text-slate-300">·</span>
-                                <span>
-                                  10Y Edge{' '}
-                                  <span
-                                    className={`font-semibold ${
-                                      item.calibration.stockEdgeTier === 'Strong'
-                                        ? 'text-green-700'
-                                        : item.calibration.stockEdgeTier === 'Moderate'
-                                        ? 'text-blue-700'
-                                        : item.calibration.stockEdgeTier === 'Weak'
-                                        ? 'text-red-700'
-                                        : 'text-slate-700'
-                                    }`}
-                                  >
-                                    {item.calibration.stockEdgeTier}
+                      {item.calibration ? (
+                        <div className="px-2.5 py-2 bg-slate-50 border border-slate-200/80 rounded text-[11px] space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-slate-600">
+                              {item.calibration.calibratedWinProb3M !== null && (
+                                <span
+                                  className="font-mono-tabular"
+                                  title={`Isotonic calibrated 3M win odds for confidence bucket ${item.calibration.rawConfidenceBucket} (Train n=${item.calibration.bucketTrainCount ?? '—'}, OOS n=${bucketN}, Total OOS n=${item.calibration.oosSampleCount})`}
+                                >
+                                  3M Cal. Odds{' '}
+                                  <span className="font-bold text-blue-700">
+                                    {item.calibration.calibratedWinProb3M.toFixed(0)}%
                                   </span>
-                                  {item.calibration.stockExcessReturn3M !== null && (
-                                    <span className="font-mono-tabular text-slate-500">
+                                  {hasCi && (
+                                    <span className="text-slate-500">
                                       {' '}
-                                      ({formatPercent(item.calibration.stockExcessReturn3M)} vs Nifty)
+                                      (95% CI {item.calibration.calibratedCiLow3M!.toFixed(0)}–
+                                      {item.calibration.calibratedCiHigh3M!.toFixed(0)}%, n={bucketN})
                                     </span>
                                   )}
+                                  {!hasCi && (
+                                    <span className="text-slate-500"> (n={bucketN} OOS)</span>
+                                  )}
                                 </span>
-                              </>
+                              )}
+                              {item.calibration.stockEdgeTier && (
+                                <>
+                                  <span className="text-slate-300">·</span>
+                                  <span>
+                                    10Y Edge{' '}
+                                    <span
+                                      className={`font-semibold ${
+                                        item.calibration.stockEdgeTier === 'Strong'
+                                          ? 'text-green-700'
+                                          : item.calibration.stockEdgeTier === 'Moderate'
+                                          ? 'text-blue-700'
+                                          : item.calibration.stockEdgeTier === 'Weak'
+                                          ? 'text-red-700'
+                                          : 'text-slate-700'
+                                      }`}
+                                    >
+                                      {item.calibration.stockEdgeTier}
+                                    </span>
+                                    {item.calibration.stockExcessReturn3M !== null && (
+                                      <span className="font-mono-tabular text-slate-500">
+                                        {' '}
+                                        ({formatPercent(item.calibration.stockExcessReturn3M)} vs Nifty)
+                                      </span>
+                                    )}
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                            {onInspectBacktest && (
+                              <button
+                                type="button"
+                                onClick={() => onInspectBacktest(item.symbol)}
+                                className="font-medium text-blue-700 hover:underline whitespace-nowrap shrink-0"
+                              >
+                                10Y Audit →
+                              </button>
                             )}
                           </div>
-                          {onInspectBacktest && (
-                            <button
-                              type="button"
-                              onClick={() => onInspectBacktest(item.symbol)}
-                              className="font-medium text-blue-700 hover:underline whitespace-nowrap shrink-0"
-                            >
-                              10Y Audit →
-                            </button>
-                          )}
+                          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] text-slate-500">
+                            <span className="font-mono-tabular">
+                              Backtest {item.calibration.backtestPeriodLabel ?? item.calibration.sampleHorizonLabel} · Bucket {item.calibration.rawConfidenceBucket} · {item.calibration.methodologyTag}
+                            </span>
+                            {isLowValidationBuy && item.calibration.validationReason && (
+                              <span className="text-amber-800 font-medium">
+                                Low validation: {item.calibration.validationReason}
+                              </span>
+                            )}
+                          </div>
                         </div>
+                      ) : (
+                        isLowValidationBuy && (
+                          <div className="px-2.5 py-1.5 bg-amber-50/60 border border-amber-200/80 rounded text-[11px] text-amber-900">
+                            Low historical validation: 10Y OOS calibration baseline unavailable for this symbol.
+                          </div>
+                        )
                       )}
 
                       <div className="text-xs font-semibold text-slate-800">{item.headline}</div>

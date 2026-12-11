@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { RefreshCw, ShieldCheck } from 'lucide-react';
 import type { MarketQuote } from '../types/market';
 import { formatINR } from '../utils/portfolioAnalytics';
+import { apiFetch } from '../utils/apiClient';
 
 interface PortfolioHedgeCalculatorProps {
   totalEquityValue: number;
@@ -72,7 +73,7 @@ export function PortfolioHedgeCalculator({
   const fetchIndexSpots = async () => {
     setSpotLoading(true);
     try {
-      const res = await fetch('/api/market/quotes?symbols=%5ENSEI,%5ENSEMDCP50');
+      const res = await apiFetch('/api/market/quotes?symbols=%5ENSEI,%5ENSEMDCP50');
       if (res.ok) {
         const json = (await res.json()) as { quotes: Record<string, MarketQuote> };
         setIndexQuotes(json.quotes || {});

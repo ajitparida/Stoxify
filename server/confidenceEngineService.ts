@@ -1,4 +1,5 @@
 import { INDIAN_STOCK_UNIVERSE } from './indianMarketCatalog.ts';
+import { runWithConcurrency } from './lib/concurrency.ts';
 import {
   getLiveResearchSignals,
   getQuote,
@@ -22,6 +23,8 @@ import type {
   PatternId,
   WalkForwardStats,
 } from '../src/types/market.ts';
+
+export const CONFIDENCE_ALGORITHM_VERSION = 'CONF_4P_V2.1';
 
 const WEIGHTS = {
   trendStructure: 0.3,
@@ -108,6 +111,7 @@ export interface ConfidenceInput {
   daysToEarnings?: number | null;
   earningsRiskFlag?: boolean;
   fundamentalsSource?: 'live_yahoo' | 'catalog_fallback' | null;
+  fundamentalDataDate?: string | null;
   fundamentals?: {
     trailingPE?: number | null;
     forwardPE?: number | null;
@@ -433,12 +437,42 @@ export function computeConfidenceBreakdown(input: ConfidenceInput): ConfidenceBr
     fundScore,
   });
 
+  // Track input completeness so UI surfaces missing technical/fundamental inputs transparently
+  const requiredChecks: boolean[] = [
+    sma50 !== null && sma50 > 0,
+    sma200 !== null && sma200 > 0,
+    rsi14 !== null,
+    input.return1M !== null,
+    input.return6M !== null,
+    input.niftyReturn6M !== null && input.niftyReturn6M !== undefined,
+  ];
+  if (f !== undefined && f !== null) {
+    requiredChecks.push(
+      returnQuality !== null,
+      pe !== null && pe > 0,
+      revGr !== null,
+      earnGr !== null
+    );
+    if (!isFinancialSector) {
+      requiredChecks.push(de !== null, opMargin !== null);
+    }
+  }
+  const inputsTotal = requiredChecks.length;
+  const inputsAvailable = requiredChecks.filter(Boolean).length;
+  const dataCompletenessPct =
+    inputsTotal > 0 ? Math.round((inputsAvailable / inputsTotal) * 100) : 100;
+
   return {
+    algorithmVersion: CONFIDENCE_ALGORITHM_VERSION,
     baseScore,
     adjustments,
     totalAdjustment,
     overallScore,
     tier,
+    dataCompletenessPct,
+    inputsAvailable,
+    inputsTotal,
+    fundamentalDataDate: input.fundamentalDataDate ?? null,
     pillars: {
       trendStructure: {
         score: trendScore,
@@ -592,27 +626,6 @@ function formatMonthLabel(tsSec: number): { monthKey: string; monthLabel: string
   return { monthKey, monthLabel: `${monthNames[month]} ${year}` };
 }
 
-async function runWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  worker: (item: T) => Promise<R>
-): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let nextIdx = 0;
-
-  async function runner() {
-    while (nextIdx < items.length) {
-      const idx = nextIdx++;
-      results[idx] = await worker(items[idx]);
-    }
-  }
-
-  await Promise.all(
-    Array.from({ length: Math.min(limit, items.length) }, () => runner())
-  );
-  return results;
-}
-
 const PATTERN_HUB_TTL_MS = 6 * 60 * 60 * 1000;
 let patternHubCache: { data: PatternDiscoveryResponse; expiresAt: number } | null = null;
 let patternHubInFlight: Promise<PatternDiscoveryResponse> | null = null;
@@ -652,6 +665,8 @@ export async function getEnrichedScreenerUniverse(): Promise<MarketQuote[]> {
       daysToEarnings: merged.daysToEarnings ?? null,
       earningsRiskFlag: merged.earningsRiskFlag ?? false,
       fundamentalsSource: merged.fundamentalsSource ?? fund?.source ?? null,
+      fundamentalDataDate:
+        fund?.source === 'live_yahoo' && fund.fetchedAt ? fund.fetchedAt.slice(0, 10) : null,
       fundamentals: {
         trailingPE: merged.peRatio,
         forwardPE: merged.forwardPE,
@@ -780,16 +795,8 @@ async function buildPatternDiscoveryHub(): Promise<PatternDiscoveryResponse> {
         niftyReturn6M: n6m,
         sector: stockMeta.sector,
         applyRiskDeductions: false,
-        fundamentals: {
-          trailingPE: stockMeta.peRatio,
-          forwardPE: stockMeta.forwardPE,
-          roePct: stockMeta.roePct,
-          roceProxyPct: stockMeta.roce,
-          revenueGrowthPct: stockMeta.revenueGrowthPct,
-          earningsGrowthPct: stockMeta.earningsGrowthPct,
-          operatingMarginPct: stockMeta.operatingMarginPct,
-          debtToEquity: stockMeta.debtToEquity,
-        },
+        // Strictly omit live Yahoo fundamentals on historical dates to eliminate look-ahead bias
+        fundamentals: null,
       });
 
       const fwd1M =
@@ -934,7 +941,9 @@ async function buildPatternDiscoveryHub(): Promise<PatternDiscoveryResponse> {
         avgReturn3M,
         lookbackMonths: 24,
         basisNote:
-          'Walk-forward monthly NSE OHLCV simulation (point-in-time technical & Nifty 50 relative strength rules, zero lookahead).',
+          patId === 'higher_fundamental'
+            ? 'Live-only fundamental screen: historical point-in-time financial statements are excluded to prevent look-ahead bias.'
+            : 'Walk-forward monthly NSE OHLCV simulation (point-in-time technical & Nifty 50 relative strength rules, live fundamentals excluded to prevent look-ahead bias).',
       },
       monthlyCohorts: cohorts,
     };
@@ -1021,6 +1030,8 @@ export async function getEnrichedResearchSignals(): Promise<LiveResearchSignal[]
       daysToEarnings: mergedQuote.daysToEarnings ?? null,
       earningsRiskFlag: mergedQuote.earningsRiskFlag ?? false,
       fundamentalsSource: mergedQuote.fundamentalsSource ?? fund?.source ?? null,
+      fundamentalDataDate:
+        fund?.source === 'live_yahoo' && fund.fetchedAt ? fund.fetchedAt.slice(0, 10) : null,
       fundamentals: {
         trailingPE: mergedQuote.peRatio,
         forwardPE: mergedQuote.forwardPE,

@@ -1,4 +1,5 @@
 import { findCatalogEntry } from './marketService.ts';
+import { YAHOO_HOSTS, YAHOO_USER_AGENT } from './lib/yahoo.ts';
 import type {
   AnalystConsensusSnapshot,
   LiveFundamentalsSnapshot,
@@ -18,9 +19,6 @@ interface CacheEntry<T> {
 
 const CRUMB_TTL_MS = 30 * 60 * 1000;
 const FUNDAMENTALS_TTL_MS = 6 * 60 * 60 * 1000;
-
-const BROWSER_UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 let crumbSession: CrumbSession | null = null;
 let crumbRefreshPromise: Promise<CrumbSession | null> | null = null;
@@ -103,7 +101,7 @@ async function fetchFreshCrumbSession(): Promise<CrumbSession | null> {
   try {
     const initRes = await fetch('https://fc.yahoo.com', {
       headers: {
-        'User-Agent': BROWSER_UA,
+        'User-Agent': YAHOO_USER_AGENT,
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       },
       redirect: 'manual',
@@ -113,9 +111,9 @@ async function fetchFreshCrumbSession(): Promise<CrumbSession | null> {
     const cookie = extractCookieHeader(initRes);
     if (!cookie) return null;
 
-    const crumbRes = await fetch('https://query2.finance.yahoo.com/v1/test/getcrumb', {
+    const crumbRes = await fetch(`${YAHOO_HOSTS[1]}/v1/test/getcrumb`, {
       headers: {
-        'User-Agent': BROWSER_UA,
+        'User-Agent': YAHOO_USER_AGENT,
         Accept: '*/*',
         Cookie: cookie,
       },
@@ -209,7 +207,7 @@ async function fetchQuoteSummaryPayload(
   symbol: string,
   session: CrumbSession
 ): Promise<{ status: number; payload: YahooQuoteSummaryResponse | null }> {
-  const url = `https://query2.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(
+  const url = `${YAHOO_HOSTS[1]}/v10/finance/quoteSummary/${encodeURIComponent(
     symbol
   )}?modules=financialData,defaultKeyStatistics,calendarEvents,summaryDetail&crumb=${encodeURIComponent(
     session.crumb
@@ -218,7 +216,7 @@ async function fetchQuoteSummaryPayload(
   try {
     const res = await fetch(url, {
       headers: {
-        'User-Agent': BROWSER_UA,
+        'User-Agent': YAHOO_USER_AGENT,
         Accept: 'application/json',
         Cookie: session.cookie,
       },

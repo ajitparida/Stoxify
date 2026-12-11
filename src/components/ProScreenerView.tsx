@@ -28,6 +28,7 @@ import {
 import { PatternDiscoveryHub } from './PatternDiscoveryHub';
 import { useExperienceMode } from '../contexts/ExperienceModeContext';
 import { TermExplainer } from './TermExplainer';
+import { apiFetch, readApiError } from '../utils/apiClient';
 
 interface ProScreenerViewProps {
   onInspectChart: (symbol: string) => void;
@@ -114,10 +115,12 @@ export function ProScreenerView({
     setError(null);
     try {
       const [screenerRes, patternsRes] = await Promise.all([
-        fetch('/api/market/screener'),
-        fetch(`/api/market/patterns${forceRefreshPatterns ? '?refresh=1' : ''}`),
+        apiFetch('/api/market/screener'),
+        apiFetch(`/api/market/patterns${forceRefreshPatterns ? '?refresh=1' : ''}`),
       ]);
-      if (!screenerRes.ok) throw new Error('Failed to load live NSE/BSE screener universe.');
+      if (!screenerRes.ok) {
+        throw new Error(await readApiError(screenerRes, 'Failed to load live NSE/BSE screener universe.'));
+      }
       const data = (await screenerRes.json()) as { stocks: MarketQuote[] };
       setStocks(data.stocks || []);
 

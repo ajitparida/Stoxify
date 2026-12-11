@@ -1,4 +1,5 @@
 import { INDIAN_STOCK_UNIVERSE } from './indianMarketCatalog.ts';
+import { runWithConcurrency } from './lib/concurrency.ts';
 import { YAHOO_HEADERS, YAHOO_HOSTS } from './lib/yahoo.ts';
 import { findCatalogEntry, resolveActiveMarketSymbol } from './marketService.ts';
 import type {
@@ -1113,23 +1114,6 @@ function analyzeSmcPriceAction(
     lastStructureBreak,
     tradePlan,
   };
-}
-
-async function runWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  worker: (item: T) => Promise<R>
-): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let cursor = 0;
-  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (cursor < items.length) {
-      const idx = cursor++;
-      results[idx] = await worker(items[idx]);
-    }
-  });
-  await Promise.all(runners);
-  return results;
 }
 
 export async function scanOrderBlocks(params: {

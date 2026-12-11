@@ -19,6 +19,7 @@ import type {
   SavedObSetupRecord,
 } from '../types/market';
 import type { WorkspaceTab } from './useWorkspaceRoute';
+import { apiFetch } from '../utils/apiClient';
 
 type ShowToastFn = (message: string, type?: 'success' | 'error') => void;
 
@@ -102,7 +103,7 @@ export function useOrderBlocksWorkspace({
       }
       setLoadingSharedObScan(true);
       try {
-        const res = await fetch('/api/order-blocks/scan', {
+        const res = await apiFetch('/api/order-blocks/scan', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

@@ -20,17 +20,30 @@ export type BacktestSplitSegment = 'TRAIN' | 'OOS';
 
 export type StockEdgeTier = 'Strong' | 'Moderate' | 'Neutral' | 'Weak';
 
+export type SignalValidationTier = 'EVIDENCE_BACKED' | 'LOW_VALIDATION';
+
 export interface LiveCalibrationContext {
   calibratedWinProb3M: number | null;
   calibratedWinProb1Y: number | null;
+  calibratedCiLow3M?: number | null;
+  calibratedCiHigh3M?: number | null;
   rawConfidenceBucket: string;
   oosSampleCount: number;
+  bucketOosCount?: number;
+  bucketTrainCount?: number;
+  bucketOosWinRate3M?: number | null;
+  stockBuySignalCount?: number;
   stockEdgeTier: StockEdgeTier | null;
   stockWinRate3M: number | null;
   stockExcessReturn3M: number | null;
   stockProfitFactor: number | null;
   exitAvoidanceRate3M: number | null;
   sampleHorizonLabel: string;
+  backtestPeriodLabel?: string;
+  trainCutoffDate?: string;
+  survivorshipDisclosure?: string;
+  validationTier?: SignalValidationTier;
+  validationReason?: string;
   methodologyTag: 'TECH_RECONSTRUCTED_V1';
   sourceRunLabel: string;
 }
@@ -218,7 +231,9 @@ export interface BacktestRunResult {
   runId: string;
   label: string;
   methodology: 'TECH_RECONSTRUCTED_V1';
+  algorithmVersion?: string;
   methodologyNote: string;
+  survivorshipDisclosure?: string;
   universeMode: BacktestUniverseMode;
   samplingFrequency: BacktestSamplingFrequency;
   costBps: number;

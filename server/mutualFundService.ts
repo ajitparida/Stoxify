@@ -19,6 +19,7 @@ import {
   evaluateTieredExitLoadPct,
   resolveSchemeCostProfile,
 } from './schemeMetadataCatalog.ts';
+import { YAHOO_HEADERS, YAHOO_HOSTS } from './lib/yahoo.ts';
 
 interface MfApiSearchEntry {
   schemeCode: number | string;
@@ -65,7 +66,6 @@ interface CategoryPeerEntry {
 }
 
 const MFAPI_BASE = 'https://api.mfapi.in';
-const YAHOO_BASE = 'https://query1.finance.yahoo.com/v8/finance/chart';
 const RISK_FREE_ANNUAL_RATE = 0.065; // India 10Y / T-Bill proxy 6.5%
 
 const schemeCache = new Map<string, { expiresAt: number; data: ParsedSchemeSeries }>();
@@ -316,12 +316,9 @@ async function fetchYahooNiftyTriFallback(): Promise<BenchmarkSeries> {
   }
 
   try {
-    const url = `${YAHOO_BASE}/${encodeURIComponent('^NSEI')}?range=5y&interval=1d`;
+    const url = `${YAHOO_HOSTS[0]}/v8/finance/chart/${encodeURIComponent('^NSEI')}?range=5y&interval=1d`;
     const res = await fetch(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; Stoxify/1.0)',
-        Accept: 'application/json',
-      },
+      headers: YAHOO_HEADERS,
       signal: AbortSignal.timeout(9000),
     });
     if (!res.ok) throw new Error('Yahoo benchmark unavailable');

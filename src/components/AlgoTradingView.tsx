@@ -263,7 +263,7 @@ export function AlgoTradingView({
     const timer = setTimeout(async () => {
       setSearchingSymbols(true);
       try {
-        const res = await fetch(`/api/market/search?q=${encodeURIComponent(q)}`);
+        const res = await apiFetch(`/api/market/search?q=${encodeURIComponent(q)}`);
         if (res.ok) {
           const json = (await res.json()) as { results?: SearchResultItem[] };
           setSymbolResults(json.results || []);
@@ -314,14 +314,13 @@ export function AlgoTradingView({
       setBacktesting(true);
       setBacktestError(null);
       try {
-        const res = await fetch('/api/algo/backtest', {
+        const res = await apiFetch('/api/algo/backtest', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ strategy: strategyToRun }),
         });
         if (!res.ok) {
-          const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-          throw new Error(errBody.error || 'Historical backtest failed.');
+          throw new Error(await readApiError(res, 'Historical backtest failed.'));
         }
         const json = (await res.json()) as AlgoBacktestResult;
         setBacktestResult(json);

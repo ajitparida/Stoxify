@@ -1,5 +1,10 @@
-import { ThinkingLevel, Type, type GoogleGenAI } from '@google/genai';
-import { createGeminiClient, isQuotaOrRateLimitError as isQuotaError } from './lib/gemini.ts';
+import { Type, type GoogleGenAI } from '@google/genai';
+import {
+  createGeminiClient,
+  GEMINI_MODEL_CASCADE,
+  isQuotaOrRateLimitError as isQuotaError,
+  safeParseJsonObject,
+} from './lib/gemini.ts';
 import { fetchMfSchemeSeries, searchMutualFunds } from './mutualFundService.ts';
 import type {
   AnalyzedMutualFund,
@@ -129,13 +134,8 @@ ${rawText ? `\nPasted CAS/Statement Text:\n${rawText.slice(0, 20000)}\n` : ''}
 ${MF_IMPORT_PROMPT_RULES}`,
   });
 
-  const modelCandidates: Array<{ model: string; thinkingLevel: ThinkingLevel }> = [
-    { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
-    { model: 'gemini-3.5-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
-  ];
-
   let lastErr: unknown = null;
-  for (const candidate of modelCandidates) {
+  for (const candidate of GEMINI_MODEL_CASCADE) {
     try {
       const response = await ai.models.generateContent({
         model: candidate.model,
@@ -146,7 +146,7 @@ ${MF_IMPORT_PROMPT_RULES}`,
           responseSchema: MF_IMPORT_SCHEMA,
         },
       });
-      return JSON.parse((response.text ?? '{}').trim()) as GeminiMfParsePayload;
+      return safeParseJsonObject<GeminiMfParsePayload>(response.text) ?? { holdings: [] };
     } catch (err) {
       lastErr = err;
       if (!isQuotaError(err)) {
@@ -880,11 +880,6 @@ export async function generateMfSwitchAdvice(params: {
     batches.push(compactSnapshot.slice(i, i + MF_AI_BATCH_SIZE));
   }
 
-  const modelCandidates: Array<{ model: string; thinkingLevel: ThinkingLevel }> = [
-    { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
-    { model: 'gemini-3.5-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
-  ];
-
   let usedFallbackEngine = false;
   let quotaHit = false;
 
@@ -927,7 +922,7 @@ Provide a concise, actionable switch execution plan in Indian Rupees (₹), fact
         ],
       };
 
-      for (const candidate of modelCandidates) {
+      for (const candidate of GEMINI_MODEL_CASCADE) {
         try {
           const response = await ai.models.generateContent({
             model: candidate.model,
@@ -939,12 +934,13 @@ Provide a concise, actionable switch execution plan in Indian Rupees (₹), fact
             },
           });
 
-          return JSON.parse((response.text ?? '{}').trim()) as {
+          const parsed = safeParseJsonObject<{
             portfolioVerdict: string;
             priorityMove: string;
             taxOptimizationNote: string;
             recommendations: RawGeminiMfRec[];
-          };
+          }>(response.text);
+          if (parsed) return parsed;
         } catch (err) {
           if (isQuotaError(err)) {
             quotaHit = true;

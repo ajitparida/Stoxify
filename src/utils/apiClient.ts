@@ -66,3 +66,45 @@ export function formatApiError(rawMsg: string, fallback: string): string {
   return trimmed.slice(0, 260);
 }
 
+/**
+ * Convenience wrapper around `apiFetch` that validates `res.ok`, surfaces structured
+ * backend errors via `readApiError`, and parses the JSON response body.
+ */
+export async function apiJson<T>(
+  input: string,
+  init: RequestInit = {},
+  fallbackError = 'API request failed.'
+): Promise<T> {
+  const res = await apiFetch(input, init);
+  if (!res.ok) {
+    throw new Error(await readApiError(res, fallbackError));
+  }
+  return (await res.json()) as T;
+}
+
+/**
+ * Convenience wrapper for JSON `POST` requests to Stoxify backend routes.
+ */
+export async function apiPostJson<T>(
+  input: string,
+  body: unknown,
+  fallbackError = 'API request failed.',
+  init: Omit<RequestInit, 'method' | 'body'> = {}
+): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (!headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  return apiJson<T>(
+    input,
+    {
+      ...init,
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+    },
+    fallbackError
+  );
+}
+
+

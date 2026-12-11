@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import type { Exchange, HoldingRecord, HoldingSource, SearchResultItem } from '../types/market';
+import { apiFetch } from '../utils/apiClient';
 
 interface AddHoldingModalProps {
   open: boolean;
@@ -96,7 +97,7 @@ export function AddHoldingModal({
     if (!open || editingHolding) return;
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/market/search?q=${encodeURIComponent(queryText)}`);
+        const res = await apiFetch(`/api/market/search?q=${encodeURIComponent(queryText)}`);
         if (res.ok) {
           const json = (await res.json()) as { results: SearchResultItem[] };
           setResults(json.results || []);

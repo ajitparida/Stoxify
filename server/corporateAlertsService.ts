@@ -1,5 +1,12 @@
-import { ThinkingLevel, Type, type GoogleGenAI } from '@google/genai';
-import { createGeminiClient, hasGeminiApiKey } from './lib/gemini.ts';
+import { Type, type GoogleGenAI } from '@google/genai';
+import {
+  createGeminiClient,
+  GEMINI_MODEL_CASCADE,
+  hasGeminiApiKey,
+  safeParseJsonObject,
+} from './lib/gemini.ts';
+import { runWithConcurrency } from './lib/concurrency.ts';
+import { YAHOO_HEADERS, YAHOO_HOSTS } from './lib/yahoo.ts';
 import { INDIAN_STOCK_UNIVERSE, type CatalogStock } from './indianMarketCatalog.ts';
 import { getYahooCrumbSession } from './fundamentalsService.ts';
 import type {
@@ -483,14 +490,11 @@ async function fetchYahooSymbolCorporateEvents(rawSymbol: string): Promise<Corpo
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
-    const chartUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+    const chartUrl = `${YAHOO_HOSTS[0]}/v8/finance/chart/${encodeURIComponent(
       symbol
     )}?range=1y&interval=1d&events=div%2Csplits`;
     const res = await fetch(chartUrl, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; Stoxify/1.0)',
-        Accept: 'application/json',
-      },
+      headers: YAHOO_HEADERS,
       signal: controller.signal,
     });
     clearTimeout(timer);
@@ -662,14 +666,12 @@ async function fetchYahooSymbolCorporateEvents(rawSymbol: string): Promise<Corpo
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5500);
     const crumbSuffix = session ? `&crumb=${encodeURIComponent(session.crumb)}` : '';
-    const qsUrl = `https://query2.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(
+    const qsUrl = `${YAHOO_HOSTS[1]}/v10/finance/quoteSummary/${encodeURIComponent(
       symbol
     )}?modules=financialData,defaultKeyStatistics,incomeStatementHistoryQuarterly,calendarEvents${crumbSuffix}`;
     const res = await fetch(qsUrl, {
       headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        Accept: 'application/json',
+        ...YAHOO_HEADERS,
         ...(session ? { Cookie: session.cookie } : {}),
       },
       signal: controller.signal,
@@ -795,23 +797,6 @@ async function fetchYahooSymbolCorporateEvents(rawSymbol: string): Promise<Corpo
 
   symbolActionsCache.set(symbol, { data: items, ts: Date.now() });
   return items;
-}
-
-async function runWithConcurrency<T, R>(
-  list: T[],
-  limit: number,
-  worker: (item: T) => Promise<R>
-): Promise<R[]> {
-  const results: R[] = [];
-  let idx = 0;
-  const runners = Array.from({ length: Math.min(limit, list.length) }, async () => {
-    while (idx < list.length) {
-      const current = list[idx++];
-      results.push(await worker(current));
-    }
-  });
-  await Promise.all(runners);
-  return results;
 }
 
 export async function getCorporateAlertsFeed(params: {
@@ -977,28 +962,22 @@ async function runGeminiCascade(
   const ai = getGeminiClient();
   if (!ai) return null;
 
-  const attempts: Array<{ model: string; level: ThinkingLevel }> = [
-    { model: 'gemini-4-hydrogen', level: ThinkingLevel.LOW },
-    { model: 'gemini-3.5-flash-lite', level: ThinkingLevel.MINIMAL },
-  ];
-
-  for (const attempt of attempts) {
+  for (const candidate of GEMINI_MODEL_CASCADE) {
     try {
       const response = await ai.models.generateContent({
-        model: attempt.model,
+        model: candidate.model,
         contents,
         config: {
           systemInstruction,
-          thinkingConfig: { thinkingLevel: attempt.level },
+          thinkingConfig: { thinkingLevel: candidate.thinkingLevel },
           responseMimeType: 'application/json',
           responseSchema: ALERT_AI_SCHEMA,
         },
       });
-      const text = (response.text || '').trim();
-      if (!text) continue;
-      return JSON.parse(text) as GeminiAlertOutput;
+      const parsed = safeParseJsonObject<GeminiAlertOutput>(response.text);
+      if (parsed) return parsed;
     } catch (err) {
-      console.warn(`Corporate Alerts Gemini (${attempt.model}) fallback:`, err instanceof Error ? err.message : err);
+      console.warn(`Corporate Alerts Gemini (${candidate.model}) fallback:`, err instanceof Error ? err.message : err);
     }
   }
   return null;

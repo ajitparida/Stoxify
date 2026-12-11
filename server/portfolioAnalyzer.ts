@@ -1,5 +1,11 @@
 import { Type, type GoogleGenAI } from '@google/genai';
-import { createGeminiClient, GEMINI_MODEL_CASCADE } from './lib/gemini.ts';
+import {
+  createGeminiClient,
+  GEMINI_MODEL_CASCADE,
+  isQuotaOrRateLimitError,
+  safeParseJsonObject,
+} from './lib/gemini.ts';
+import { runWithConcurrency } from './lib/concurrency.ts';
 import { getChart, getQuotes, resolveActiveMarketSymbol } from './marketService.ts';
 import {
   getLiveFundamentals,
@@ -75,36 +81,6 @@ interface EnrichedTelemetryItem {
   portfolioWeightPercent: number;
   confidence?: ConfidenceBreakdown;
   fundamentals?: LiveFundamentalsSnapshot | null;
-}
-
-function isQuotaOrRateLimitError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err ?? '');
-  return /429|RESOURCE_EXHAUSTED|quota exceeded|rate[- ]limit/i.test(msg);
-}
-
-function safeParseJsonObject<T>(rawText: string | undefined | null): T | null {
-  if (!rawText) return null;
-  const stripped = rawText
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
-  if (!stripped) return null;
-
-  try {
-    return JSON.parse(stripped) as T;
-  } catch {
-    const firstBrace = stripped.indexOf('{');
-    const lastBrace = stripped.lastIndexOf('}');
-    if (firstBrace >= 0 && lastBrace > firstBrace) {
-      try {
-        return JSON.parse(stripped.slice(firstBrace, lastBrace + 1)) as T;
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  }
 }
 
 interface RawGeminiRating extends HoldingAiRating {
@@ -230,26 +206,6 @@ function buildStockProjection(
         ? `Anchored to 1Y target ₹${suggestedTarget.toFixed(0)}, ROCE ${t.roce.toFixed(1)}%, β ${beta.toFixed(2)}x & DMA momentum.`
         : `Anchored to 1Y target ₹${suggestedTarget.toFixed(0)}, β ${beta.toFixed(2)}x & 50/200-DMA momentum.`,
   };
-}
-
-async function runWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  worker: (item: T, index: number) => Promise<R>
-): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let nextIdx = 0;
-
-  async function next() {
-    while (nextIdx < items.length) {
-      const idx = nextIdx++;
-      results[idx] = await worker(items[idx], idx);
-    }
-  }
-
-  const runners = Array.from({ length: Math.min(limit, items.length) }, () => next());
-  await Promise.all(runners);
-  return results;
 }
 
 function evaluateBatchQuantFallback(params: {
@@ -845,6 +801,8 @@ export async function analyzePortfolioHoldings(
       daysToEarnings: fund?.daysToEarnings ?? q?.daysToEarnings ?? null,
       earningsRiskFlag: fund?.earningsRiskFlag ?? q?.earningsRiskFlag ?? false,
       fundamentalsSource: sym.startsWith('^') ? null : fund?.source ?? q?.fundamentalsSource ?? 'catalog_fallback',
+      fundamentalDataDate:
+        fund?.source === 'live_yahoo' && fund.fetchedAt ? fund.fetchedAt.slice(0, 10) : null,
       fundamentals: {
         trailingPE: fund?.trailingPE ?? q?.peRatio ?? null,
         forwardPE: fund?.forwardPE ?? null,
@@ -999,6 +957,7 @@ export async function analyzePortfolioHoldings(
       const calibration = await getLiveCalibrationForSymbol({
         symbol: r.symbol,
         rawConfidence: r.confidence?.overallScore ?? 60,
+        dataCompletenessPct: r.confidence?.dataCompletenessPct,
         waitMs: idx === 0 ? 1200 : 0,
       }).catch(() => null);
       return {
@@ -1093,6 +1052,10 @@ export async function analyzeSingleSymbolOutlook(
     daysToEarnings: liveFundamentals?.daysToEarnings ?? quote.daysToEarnings ?? null,
     earningsRiskFlag: liveFundamentals?.earningsRiskFlag ?? quote.earningsRiskFlag ?? false,
     fundamentalsSource: symbol.startsWith('^') ? null : liveFundamentals?.source ?? quote.fundamentalsSource ?? 'catalog_fallback',
+    fundamentalDataDate:
+      liveFundamentals?.source === 'live_yahoo' && liveFundamentals.fetchedAt
+        ? liveFundamentals.fetchedAt.slice(0, 10)
+        : null,
     fundamentals: liveFundamentals
       ? {
           trailingPE: liveFundamentals.trailingPE,
@@ -1286,6 +1249,7 @@ Data: ${JSON.stringify(compactPayload)}`;
   const calibration = await getLiveCalibrationForSymbol({
     symbol,
     rawConfidence: confidence.overallScore,
+    dataCompletenessPct: confidence.dataCompletenessPct,
     waitMs: 1800,
   }).catch(() => null);
 
