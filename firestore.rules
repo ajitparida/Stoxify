@@ -406,7 +406,7 @@ service cloud.firestore {
 
     // User Holdings Collection
     match /users/{userId}/holdings/{holdingId} {
-      allow get: if isVerifiedOwner(userId) && isValidId(holdingId) && existing().userId == request.auth.uid;
+      allow get: if isVerifiedOwner(userId) && isValidId(holdingId) && (resource == null || existing().userId == request.auth.uid);
       allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
 
       allow create: if isVerifiedOwner(userId)
@@ -436,7 +436,7 @@ service cloud.firestore {
 
     // User Watchlist Collection
     match /users/{userId}/watchlist/{itemId} {
-      allow get: if isVerifiedOwner(userId) && isValidId(itemId) && existing().userId == request.auth.uid;
+      allow get: if isVerifiedOwner(userId) && isValidId(itemId) && (resource == null || existing().userId == request.auth.uid);
       allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
 
       allow create: if isVerifiedOwner(userId)
@@ -465,7 +465,7 @@ service cloud.firestore {
 
     // User Mutual Funds Collection
     match /users/{userId}/mutualFunds/{fundHoldingId} {
-      allow get: if isVerifiedOwner(userId) && isValidId(fundHoldingId) && existing().userId == request.auth.uid;
+      allow get: if isVerifiedOwner(userId) && isValidId(fundHoldingId) && (resource == null || existing().userId == request.auth.uid);
       allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
 
       allow create: if isVerifiedOwner(userId)
@@ -499,7 +499,7 @@ service cloud.firestore {
 
     // User Algo Strategies Collection
     match /users/{userId}/algoStrategies/{strategyId} {
-      allow get: if isVerifiedOwner(userId) && isValidId(strategyId) && existing().userId == request.auth.uid;
+      allow get: if isVerifiedOwner(userId) && isValidId(strategyId) && (resource == null || existing().userId == request.auth.uid);
       allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
 
       allow create: if isVerifiedOwner(userId)
@@ -536,7 +536,7 @@ service cloud.firestore {
 
     // User Algo Paper-Trade Orders Collection (Immutable Audit Ledger)
     match /users/{userId}/algoOrders/{orderId} {
-      allow get: if isVerifiedOwner(userId) && isValidId(orderId) && existing().userId == request.auth.uid;
+      allow get: if isVerifiedOwner(userId) && isValidId(orderId) && (resource == null || existing().userId == request.auth.uid);
       allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
 
       allow create: if isVerifiedOwner(userId)
@@ -556,7 +556,7 @@ service cloud.firestore {
 
     // User 10-Year Historical Backtest Runs Collection (Immutable Snapshots)
     match /users/{userId}/backtestRuns/{runId} {
-      allow get: if isVerifiedOwner(userId) && isValidId(runId) && existing().userId == request.auth.uid;
+      allow get: if isVerifiedOwner(userId) && isValidId(runId) && (resource == null || existing().userId == request.auth.uid);
       allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
 
       allow create: if isVerifiedOwner(userId)
@@ -575,7 +575,7 @@ service cloud.firestore {
 
     // User Dynamic & Custom Mutual Fund SIP Baskets Collection
     match /users/{userId}/sipBaskets/{basketId} {
-      allow get: if isVerifiedOwner(userId) && isValidId(basketId) && existing().userId == request.auth.uid;
+      allow get: if isVerifiedOwner(userId) && isValidId(basketId) && (resource == null || existing().userId == request.auth.uid);
       allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
 
       allow create: if isVerifiedOwner(userId)
@@ -607,7 +607,7 @@ service cloud.firestore {
 
     // User Bookmarked Order Block Setups Collection
     match /users/{userId}/obSetups/{setupId} {
-      allow get: if isVerifiedOwner(userId) && isValidId(setupId) && existing().userId == request.auth.uid;
+      allow get: if isVerifiedOwner(userId) && isValidId(setupId) && (resource == null || existing().userId == request.auth.uid);
       allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
 
       allow create: if isVerifiedOwner(userId)
@@ -640,7 +640,7 @@ service cloud.firestore {
 
     // User SMC Trade Journal Collection
     match /users/{userId}/obJournal/{entryId} {
-      allow get: if isVerifiedOwner(userId) && isValidId(entryId) && existing().userId == request.auth.uid;
+      allow get: if isVerifiedOwner(userId) && isValidId(entryId) && (resource == null || existing().userId == request.auth.uid);
       allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
 
       allow create: if isVerifiedOwner(userId)
@@ -673,7 +673,7 @@ service cloud.firestore {
 
     // User Corporate Alert Preferences Collection (Strictly Private — Contains WhatsApp Recipient Phone)
     match /users/{userId}/alertPrefs/{prefId} {
-      allow get: if isVerifiedOwner(userId) && isValidId(prefId) && existing().userId == request.auth.uid;
+      allow get: if isVerifiedOwner(userId) && isValidId(prefId) && (resource == null || existing().userId == request.auth.uid);
       allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
 
       allow create: if isVerifiedOwner(userId)
@@ -704,7 +704,7 @@ service cloud.firestore {
 
     // User Saved & Dispatched Corporate Alerts Collection
     match /users/{userId}/savedAlerts/{alertId} {
-      allow get: if isVerifiedOwner(userId) && isValidId(alertId) && existing().userId == request.auth.uid;
+      allow get: if isVerifiedOwner(userId) && isValidId(alertId) && (resource == null || existing().userId == request.auth.uid);
       allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
 
       allow create: if isVerifiedOwner(userId)
