@@ -10,6 +10,12 @@ import {
   X,
 } from 'lucide-react';
 import type { Exchange, ParsedScreenshotHolding, ScreenshotParseResponse } from '../types/market';
+import { apiFetch, readApiError } from '../utils/apiClient';
+import {
+  compressImageForUpload,
+  formatBytesCompact,
+  MAX_UPLOAD_PAYLOAD_BYTES,
+} from '../utils/imageCompress';
 import { formatINR, formatPercent } from '../utils/portfolioAnalytics';
 
 interface EditableParsedRow extends ParsedScreenshotHolding {
@@ -41,6 +47,7 @@ interface SelectedImageFile {
   mimeType: string;
   base64: string;
   previewUrl: string;
+  sizeBytes: number;
 }
 
 interface SelectedCsvFile {
@@ -50,20 +57,6 @@ interface SelectedCsvFile {
 }
 
 type ImportMode = 'csv' | 'screenshots';
-
-function readFileAsBase64(file: File): Promise<{ base64: string; previewUrl: string }> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result || '');
-      const commaIdx = result.indexOf(',');
-      const base64 = commaIdx >= 0 ? result.slice(commaIdx + 1) : result;
-      resolve({ base64, previewUrl: result });
-    };
-    reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
-    reader.readAsDataURL(file);
-  });
-}
 
 function readFileAsText(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -134,16 +127,24 @@ export function ScreenshotImportModal({
     const loaded: SelectedImageFile[] = [];
 
     for (const file of incoming) {
-      const { base64, previewUrl } = await readFileAsBase64(file);
+      const compressed = await compressImageForUpload(file);
       loaded.push({
         id: `${file.name}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         name: file.name,
-        mimeType: file.type,
-        base64,
-        previewUrl,
+        mimeType: compressed.mimeType,
+        base64: compressed.base64,
+        previewUrl: compressed.previewUrl,
+        sizeBytes: compressed.compressedBytes,
       });
     }
-    setFiles((prev) => [...prev, ...loaded].slice(0, 15));
+    const merged = [...files, ...loaded].slice(0, 15);
+    const totalPayloadBytes = merged.reduce((sum, f) => sum + f.sizeBytes, 0);
+    if (totalPayloadBytes > MAX_UPLOAD_PAYLOAD_BYTES) {
+      setError(
+        `Compressed batch size (${formatBytesCompact(totalPayloadBytes)}) exceeds the 3.9 MB upload limit. Remove a few screenshots or use Zerodha Kite CSV upload.`
+      );
+    }
+    setFiles(merged);
   };
 
   const handleParseInput = async () => {
@@ -158,7 +159,7 @@ export function ScreenshotImportModal({
         if (textToParse.trim().length < 10) {
           throw new Error('Upload a Zerodha Kite holdings .csv file or paste CSV rows first.');
         }
-        res = await fetch('/api/portfolio/parse-csv', {
+        res = await apiFetch('/api/portfolio/parse-csv', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -170,7 +171,13 @@ export function ScreenshotImportModal({
         if (files.length === 0) {
           throw new Error('Select at least one portfolio screenshot first.');
         }
-        res = await fetch('/api/portfolio/parse-screenshot', {
+        const totalPayloadBytes = files.reduce((sum, f) => sum + f.sizeBytes, 0);
+        if (totalPayloadBytes > MAX_UPLOAD_PAYLOAD_BYTES) {
+          throw new Error(
+            `Compressed screenshots (${formatBytesCompact(totalPayloadBytes)}) exceed the 3.9 MB server limit. Please upload fewer screenshots per batch or use Zerodha Kite CSV.`
+          );
+        }
+        res = await apiFetch('/api/portfolio/parse-screenshot', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -184,12 +191,13 @@ export function ScreenshotImportModal({
       }
 
       if (!res.ok) {
-        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(
-          errBody.error ||
-            (mode === 'csv'
+          await readApiError(
+            res,
+            mode === 'csv'
               ? 'Failed to parse equity CSV file.'
-              : 'Failed to parse portfolio screenshot.')
+              : 'Failed to parse portfolio screenshot.'
+          )
         );
       }
 

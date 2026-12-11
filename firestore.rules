@@ -343,6 +343,67 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation Blueprint: CorporateAlertPrefs (Private user settings + WhatsApp recipient phone)
+    function isValidCorporateAlertPrefs(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'autoSyncPortfolio', 'autoSyncWatchlist',
+          'customSymbols', 'mutedSymbols', 'enabledCategories',
+          'whatsappPhone', 'whatsappDeliveryMode', 'whatsappTemplateName',
+          'autoDispatchWhatsApp', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'autoSyncPortfolio', 'autoSyncWatchlist',
+          'customSymbols', 'mutedSymbols', 'enabledCategories',
+          'whatsappPhone', 'whatsappDeliveryMode', 'whatsappTemplateName',
+          'autoDispatchWhatsApp', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.autoSyncPortfolio is bool
+        && data.autoSyncWatchlist is bool
+        && data.customSymbols is list && data.customSymbols.size() <= 50 && (data.customSymbols.size() == 0 || (data.customSymbols[0] is string && data.customSymbols[0].size() >= 1 && data.customSymbols[0].size() <= 32))
+        && data.mutedSymbols is list && data.mutedSymbols.size() <= 50 && (data.mutedSymbols.size() == 0 || (data.mutedSymbols[0] is string && data.mutedSymbols[0].size() >= 1 && data.mutedSymbols[0].size() <= 32))
+        && data.enabledCategories is list && data.enabledCategories.size() >= 1 && data.enabledCategories.size() <= 5 && data.enabledCategories.hasOnly(['EARNINGS', 'DIVIDEND', 'SPLIT', 'BONUS', 'BUYBACK'])
+        && data.whatsappPhone is string && data.whatsappPhone.size() <= 20 && data.whatsappPhone.matches('^(|[1-9][0-9]{7,14})$')
+        && data.whatsappDeliveryMode in ['text', 'template']
+        && data.whatsappTemplateName is string && data.whatsappTemplateName.size() <= 64
+        && data.autoDispatchWhatsApp is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: SavedCorporateAlert
+    function isValidSavedCorporateAlert(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'symbol', 'ticker', 'companyName', 'category',
+          'impact', 'headline', 'summary', 'keyMetricText', 'publishedAt',
+          'filingUrl', 'whatsappStatus', 'whatsappMessageId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'symbol', 'ticker', 'companyName', 'category',
+          'impact', 'headline', 'summary', 'keyMetricText', 'publishedAt',
+          'filingUrl', 'whatsappStatus', 'whatsappMessageId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.symbol is string && data.symbol.size() >= 1 && data.symbol.size() <= 32 && data.symbol.matches('^[A-Z0-9^._&\\-]+$')
+        && data.ticker is string && data.ticker.size() >= 1 && data.ticker.size() <= 24
+        && data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120
+        && data.category in ['EARNINGS', 'DIVIDEND', 'SPLIT', 'BONUS', 'BUYBACK']
+        && data.impact in ['POSITIVE', 'NEUTRAL', 'NEGATIVE']
+        && data.headline is string && data.headline.size() >= 1 && data.headline.size() <= 200
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 600
+        && data.keyMetricText is string && data.keyMetricText.size() <= 160
+        && data.publishedAt is string && data.publishedAt.size() >= 10 && data.publishedAt.size() <= 40
+        && data.filingUrl is string && data.filingUrl.size() <= 300
+        && data.whatsappStatus in ['NONE', 'SENT', 'DELIVERED', 'READ', 'FAILED']
+        && data.whatsappMessageId is string && data.whatsappMessageId.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // User Holdings Collection
     match /users/{userId}/holdings/{holdingId} {
       allow get: if isVerifiedOwner(userId) && isValidId(holdingId) && existing().userId == request.auth.uid;
@@ -608,6 +669,68 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow delete: if isVerifiedOwner(userId) && isValidId(entryId) && existing().userId == request.auth.uid;
+    }
+
+    // User Corporate Alert Preferences Collection (Strictly Private — Contains WhatsApp Recipient Phone)
+    match /users/{userId}/alertPrefs/{prefId} {
+      allow get: if isVerifiedOwner(userId) && isValidId(prefId) && existing().userId == request.auth.uid;
+      allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(prefId)
+        && isValidCorporateAlertPrefs(incoming())
+        && incoming().id == prefId
+        && incoming().userId == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(prefId)
+        && isValidCorporateAlertPrefs(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'autoSyncPortfolio', 'autoSyncWatchlist', 'customSymbols', 'mutedSymbols',
+          'enabledCategories', 'whatsappPhone', 'whatsappDeliveryMode',
+          'whatsappTemplateName', 'autoDispatchWhatsApp', 'updatedAt'
+        ])
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedOwner(userId) && isValidId(prefId) && existing().userId == request.auth.uid;
+    }
+
+    // User Saved & Dispatched Corporate Alerts Collection
+    match /users/{userId}/savedAlerts/{alertId} {
+      allow get: if isVerifiedOwner(userId) && isValidId(alertId) && existing().userId == request.auth.uid;
+      allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(alertId)
+        && isValidSavedCorporateAlert(incoming())
+        && incoming().id == alertId
+        && incoming().userId == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(alertId)
+        && isValidSavedCorporateAlert(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'summary', 'keyMetricText', 'whatsappStatus', 'whatsappMessageId', 'updatedAt'
+        ])
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().symbol == existing().symbol
+        && incoming().category == existing().category
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedOwner(userId) && isValidId(alertId) && existing().userId == request.auth.uid;
     }
   }
 }

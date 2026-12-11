@@ -16,6 +16,13 @@ import type {
   MutualFundImportParseResponse,
   ParsedMutualFundImportRow,
 } from '../types/market';
+import { apiFetch, readApiError } from '../utils/apiClient';
+import {
+  compressImageForUpload,
+  formatBytesCompact,
+  MAX_PDF_FILE_BYTES,
+  MAX_UPLOAD_PAYLOAD_BYTES,
+} from '../utils/imageCompress';
 
 interface MfImportModalProps {
   open: boolean;
@@ -82,21 +89,37 @@ export function MfImportModal({ open, onClose, onImportConfirmed }: MfImportModa
 
   if (!open) return null;
 
-  const readFileAsBase64 = (file: File): Promise<{ fileName: string; mimeType: string; data: string }> =>
-    new Promise((resolve, reject) => {
+  const readImportFile = async (
+    file: File
+  ): Promise<{ fileName: string; mimeType: string; data: string }> => {
+    if (file.type.startsWith('image/')) {
+      const compressed = await compressImageForUpload(file);
+      return {
+        fileName: file.name,
+        mimeType: compressed.mimeType,
+        data: compressed.base64,
+      };
+    }
+    if (file.size > MAX_PDF_FILE_BYTES) {
+      throw new Error(
+        `"${file.name}" (${formatBytesCompact(file.size)}) exceeds the 3 MB PDF limit. Upload a Zerodha Coin CSV or paste CAS text instead.`
+      );
+    }
+    return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => {
         const res = String(reader.result || '');
         const base64 = res.includes(',') ? res.split(',')[1] : res;
         resolve({
           fileName: file.name,
-          mimeType: file.type || 'image/png',
+          mimeType: file.type || 'application/pdf',
           data: base64,
         });
       };
       reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
       reader.readAsDataURL(file);
     });
+  };
 
   const readFileAsText = (file: File): Promise<string> =>
     new Promise((resolve, reject) => {
@@ -126,8 +149,15 @@ export function MfImportModal({ open, onClose, onImportConfirmed }: MfImportModa
         return;
       }
       if (valid.length > 0) {
-        const loaded = await Promise.all(valid.map(readFileAsBase64));
-        setFiles((prev) => [...prev, ...loaded].slice(0, MAX_MF_FILES));
+        const loaded = await Promise.all(valid.map(readImportFile));
+        const merged = [...files, ...loaded].slice(0, MAX_MF_FILES);
+        const totalBytes = merged.reduce((sum, f) => sum + f.data.length, 0);
+        if (totalBytes > MAX_UPLOAD_PAYLOAD_BYTES) {
+          setError(
+            `Total upload size (${formatBytesCompact(totalBytes)}) exceeds the 3.9 MB limit. Remove a few files or use Zerodha Coin CSV.`
+          );
+        }
+        setFiles(merged);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to read selected files.');
@@ -141,11 +171,20 @@ export function MfImportModal({ open, onClose, onImportConfirmed }: MfImportModa
       setError('Upload a Kite/Coin CSV, CAS PDF, screenshots, or paste CSV/CAS summary text first.');
       return;
     }
+    if (!useCsvEndpoint) {
+      const totalBytes = files.reduce((sum, f) => sum + f.data.length, 0) + rawText.length;
+      if (totalBytes > MAX_UPLOAD_PAYLOAD_BYTES) {
+        setError(
+          `Upload payload (${formatBytesCompact(totalBytes)}) exceeds the 3.9 MB server limit. Upload fewer screenshots or use Zerodha Coin CSV.`
+        );
+        return;
+      }
+    }
     setParsing(true);
     setError(null);
     try {
       const res = useCsvEndpoint
-        ? await fetch('/api/mf/parse-csv', {
+        ? await apiFetch('/api/mf/parse-csv', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -153,14 +192,13 @@ export function MfImportModal({ open, onClose, onImportConfirmed }: MfImportModa
               fileName: csvFile?.fileName,
             }),
           })
-        : await fetch('/api/mf/parse-import', {
+        : await apiFetch('/api/mf/parse-import', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ files, rawText }),
           });
       if (!res.ok) {
-        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(errBody.error || 'Unable to parse mutual fund statement.');
+        throw new Error(await readApiError(res, 'Unable to parse mutual fund statement.'));
       }
       const parsed = (await res.json()) as MutualFundImportParseResponse;
       setParseResult(parsed);

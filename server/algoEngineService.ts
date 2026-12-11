@@ -1,4 +1,5 @@
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { ThinkingLevel, Type } from '@google/genai';
+import { createGeminiClient } from './lib/gemini.ts';
 import { INDIAN_STOCK_UNIVERSE } from './indianMarketCatalog.ts';
 import {
   getQuotes,
@@ -495,10 +496,7 @@ export async function compileAlgoStrategyFromPrompt(
     };
   }
 
-  const ai = new GoogleGenAI({
-    apiKey,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-  });
+  const ai = createGeminiClient();
 
   const conditionSchema = {
     type: Type.OBJECT,
@@ -610,7 +608,7 @@ Keep stopLossPct (default 4), takeProfitPct (default 10), and dailyLossCapPct (d
       rawDraft = await tryCompileModel('gemini-4-hydrogen', ThinkingLevel.LOW);
     } catch (primaryErr) {
       if (isQuotaOrNetworkError(primaryErr)) {
-        rawDraft = await tryCompileModel('gemini-3.1-flash-lite', ThinkingLevel.MINIMAL);
+        rawDraft = await tryCompileModel('gemini-3.5-flash-lite', ThinkingLevel.MINIMAL);
       } else {
         throw primaryErr;
       }

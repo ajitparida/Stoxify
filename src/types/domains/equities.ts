@@ -1,0 +1,593 @@
+import type { LiveCalibrationContext } from './backtest.ts';
+
+export type Exchange = 'NSE' | 'BSE';
+
+export type HoldingSource = 'manual' | 'screenshot' | 'signal';
+
+export type AlgoTimeframe = '1d' | '5d' | '1mo' | '6mo' | '1y';
+
+export type ChartRange = AlgoTimeframe | '3y' | '5y' | 'max';
+
+export interface MarketQuote {
+  symbol: string;
+  ticker: string;
+  shortName: string;
+  exchange: Exchange | 'INDEX';
+  sector: string;
+  capCategory: 'Large Cap' | 'Mid Cap' | 'Small Cap' | 'Index';
+  price: number;
+  previousClose: number;
+  change: number;
+  changePercent: number;
+  dayHigh: number;
+  dayLow: number;
+  fiftyTwoWeekHigh: number;
+  fiftyTwoWeekLow: number;
+  volume: number;
+  avgVolume20d: number;
+  volumeRatio: number;
+  sma50: number | null;
+  sma200: number | null;
+  rsi14: number | null;
+  return1M: number | null;
+  return3M?: number | null;
+  return6M: number | null;
+  return1Y: number | null;
+  peRatio: number | null;
+  forwardPE?: number | null;
+  roce: number | null;
+  roePct?: number | null;
+  roaPct?: number | null;
+  revenueGrowthPct?: number | null;
+  earningsGrowthPct?: number | null;
+  operatingMarginPct?: number | null;
+  debtToEquity: number | null;
+  nextEarningsDate?: string | null;
+  daysToEarnings?: number | null;
+  earningsRiskFlag?: boolean;
+  fundamentalsSource?: 'live_yahoo' | 'catalog_fallback';
+  confidence?: ConfidenceBreakdown;
+  beta: number;
+  annualDividendPerShare: number;
+  dividendYield: number;
+  lastDividendDate: string | null;
+  lastDividendAmount: number | null;
+  dividendPayoutCount1Y: number;
+  marketState: string;
+  updatedAt: string;
+  isCachedFallback?: boolean;
+}
+
+export interface CandlePoint {
+  timestamp: number;
+  dateLabel: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  sma50: number | null;
+  ema20: number | null;
+}
+
+export interface ChartResponse {
+  symbol: string;
+  range: ChartRange;
+  quote: MarketQuote;
+  candles: CandlePoint[];
+}
+
+export interface SearchResultItem {
+  symbol: string;
+  ticker: string;
+  name: string;
+  exchange: Exchange;
+  sector: string;
+  type: string;
+}
+
+export interface HoldingRecord {
+  id: string;
+  userId: string;
+  symbol: string;
+  companyName: string;
+  exchange: Exchange;
+  sector: string;
+  quantity: number;
+  avgBuyPrice: number;
+  buyDate: string;
+  notes?: string;
+  source: HoldingSource;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface WatchlistRecord {
+  id: string;
+  userId: string;
+  symbol: string;
+  companyName: string;
+  exchange: Exchange;
+  sector: string;
+  targetAlertPrice?: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface EnrichedHolding extends HoldingRecord {
+  livePrice: number;
+  previousClose: number;
+  investedValue: number;
+  currentValue: number;
+  totalPnl: number;
+  totalPnlPercent: number;
+  dayGain: number;
+  dayGainPercent: number;
+  weightPercent: number;
+  dividendYield: number;
+  annualDividendPerShare: number;
+  expectedAnnualDividend: number;
+  yieldOnCost: number;
+  lastDividendDate: string | null;
+  quote?: MarketQuote;
+  hasLiveQuote: boolean;
+  healthStatus: 'Healthy' | 'Watch' | 'Dead Stock';
+  healthReason: string;
+}
+
+export interface ResearchSignal {
+  id: string;
+  symbol: string;
+  ticker: string;
+  companyName: string;
+  exchange: Exchange;
+  sector: string;
+  segment: 'Equity Swing' | 'Positional' | 'Long Term';
+  action: 'BUY' | 'HOLD';
+  entryLow: number;
+  entryHigh: number;
+  targetPrice: number;
+  stopLoss: number;
+  horizon: string;
+  rationale: string;
+  publishedDate: string;
+}
+
+export interface ParsedScreenshotHolding {
+  tempId: string;
+  rawName: string;
+  resolvedSymbol: string;
+  resolvedName: string;
+  exchange: Exchange;
+  sector: string;
+  quantity: number;
+  avgBuyPrice: number;
+  screenshotLtp: number | null;
+  livePrice: number | null;
+  priceDeviationPct: number | null;
+  verified: boolean;
+  confidence: 'high' | 'medium' | 'low';
+  notes: string;
+}
+
+export interface ScreenshotParseResponse {
+  brokerDetected: string;
+  holdings: ParsedScreenshotHolding[];
+  warnings: string[];
+}
+
+export type ScreenerPreset =
+  | 'all'
+  | 'golden_crossover'
+  | 'volume_shockers'
+  | 'multibagger_value'
+  | 'oversold_rebound'
+  | 'top_gainers';
+
+export type AiRatingVerdict = 'BUY' | 'HOLD' | 'EXIT';
+
+export interface HorizonProjection {
+  return1MPercent?: number;
+  value1M?: number;
+  return3MPercent?: number;
+  value3M?: number;
+  return6MPercent: number;
+  value6M: number;
+  return1YPercent: number;
+  value1Y: number;
+  cagr5YPercent: number;
+  value5Y: number;
+  cagr10YPercent: number;
+  value10Y: number;
+  optimizedValue6M?: number;
+  optimizedValue1Y?: number;
+  optimizedValue5Y?: number;
+  optimizedValue10Y?: number;
+  basisNote?: string;
+}
+
+export interface HoldingAiRating {
+  symbol: string;
+  rating: AiRatingVerdict;
+  conviction: 'High' | 'Medium' | 'Low';
+  headline: string;
+  rationale: string;
+  keyRisk: string;
+  suggestedTarget: number;
+  suggestedStopLoss: number;
+  projection?: HorizonProjection;
+  guardrailStatus?: 'PASSED' | 'ADJUSTED' | 'FLAGGED';
+  guardrailNote?: string;
+  confidence?: ConfidenceBreakdown;
+  fundamentals?: LiveFundamentalsSnapshot | null;
+  calibration?: LiveCalibrationContext | null;
+}
+
+export interface PortfolioAnalysisResponse {
+  overallSummary: string;
+  diversificationNote: string;
+  actionPriority: string;
+  ratings: HoldingAiRating[];
+  portfolioProjection?: HorizonProjection;
+  benchmarkNifty6M: number | null;
+  analysisSource?: 'gemini' | 'fallback_engine';
+  quotaNotice?: string;
+  analyzedAt: string;
+}
+
+export interface SymbolAiOutlook {
+  symbol: string;
+  companyName: string;
+  exchange: string;
+  sector: string;
+  livePrice: number;
+  rating: AiRatingVerdict;
+  conviction: 'High' | 'Medium' | 'Low';
+  headline: string;
+  rationale: string;
+  keyRisk: string;
+  suggestedTarget: number;
+  suggestedStopLoss: number;
+  projection: HorizonProjection;
+  guardrailStatus: 'PASSED' | 'ADJUSTED' | 'FLAGGED';
+  guardrailNote: string;
+  confidence?: ConfidenceBreakdown;
+  fundamentals?: LiveFundamentalsSnapshot | null;
+  technicalSummary?: TechnicalSummary | null;
+  fairValue?: IntrinsicFairValue | null;
+  calibration?: LiveCalibrationContext | null;
+  benchmarkNifty6M: number | null;
+  analysisSource: 'gemini' | 'fallback_engine';
+  quotaNotice?: string;
+  analyzedAt: string;
+}
+
+export type RotationActionType = 'TRIM_PROFIT' | 'EXIT_LAGGARD';
+
+export interface RotationReplacementPick {
+  symbol: string;
+  ticker: string;
+  companyName: string;
+  exchange: Exchange;
+  sector: string;
+  capCategory: string;
+  livePrice: number;
+  roce: number | null;
+  peRatio: number | null;
+  debtToEquity: number | null;
+  rsi14: number | null;
+  return6M: number | null;
+  return1Y: number | null;
+  undervaluedScore: number;
+  sectorDiversificationBonus: boolean;
+  rotationThesis: string;
+  suggestedTarget: number;
+  suggestedStopLoss: number;
+}
+
+export interface CapitalRotationPair {
+  sourceSymbol: string;
+  sourceTicker: string;
+  sourceCompanyName: string;
+  sourceSector: string;
+  actionType: RotationActionType;
+  currentValue: number;
+  livePrice: number;
+  unrealizedPnlPercent: number;
+  portfolioWeightPercent: number;
+  suggestedTrimPercent: number;
+  estimatedFreedCapital: number;
+  triggerReason: string;
+  candidates: RotationReplacementPick[];
+}
+
+export interface CapitalRotationResponse {
+  totalEligibleFreedCapital: number;
+  trimCount: number;
+  exitCount: number;
+  avgSourceRoce: number | null;
+  avgReplacementRoce: number | null;
+  pairs: CapitalRotationPair[];
+  standaloneIdeas: RotationReplacementPick[];
+  benchmarkNifty6M: number | null;
+  analysisSource: 'gemini' | 'fallback_engine';
+  quotaNotice?: string;
+  generatedAt: string;
+}
+
+export type AiStrategyRisk = 'Low' | 'Moderate' | 'Aggressive';
+
+export interface StrategyConstituent {
+  symbol: string;
+  ticker: string;
+  name: string;
+  exchange: Exchange;
+  sector: string;
+  capCategory: string;
+  price: number;
+  changePercent: number;
+  peRatio: number | null;
+  roce: number | null;
+  debtToEquity: number | null;
+  rsi14: number | null;
+  return6M: number | null;
+  return1Y: number | null;
+  weightPercent: number;
+  factorScore: number;
+  selectionReason: string;
+}
+
+export interface StrategyRotationLogItem {
+  action: 'ROTATE_OUT' | 'ROTATE_IN';
+  symbol: string;
+  ticker: string;
+  companyName: string;
+  sector: string;
+  reason: string;
+  returnTag: string;
+}
+
+export interface StrategyChartPoint {
+  dateLabel: string;
+  strategyIndexed: number;
+  niftyIndexed: number;
+}
+
+export interface AiStrategyBasket {
+  id: string;
+  name: string;
+  tagline: string;
+  methodology: string;
+  riskProfile: AiStrategyRisk;
+  rebalanceCadence: string;
+  return1M: number | null;
+  return6M: number | null;
+  return1Y: number | null;
+  nifty1M: number | null;
+  nifty6M: number | null;
+  nifty1Y: number | null;
+  alpha6M: number | null;
+  alpha1Y: number | null;
+  avgRoce: number | null;
+  avgPe: number | null;
+  chartSeries: StrategyChartPoint[];
+  constituents: StrategyConstituent[];
+  recentRotations: StrategyRotationLogItem[];
+}
+
+export interface AiStrategiesResponse {
+  strategies: AiStrategyBasket[];
+  niftyBenchmark: MarketQuote | null;
+  fetchedAt: string;
+}
+
+export type PatternId =
+  | 'high_confidence'
+  | 'fresh_upward_move'
+  | 'steady_upward_trend'
+  | 'strong_on_dip'
+  | 'momentum_reset'
+  | 'higher_fundamental';
+
+export interface AnalystConsensusSnapshot {
+  targetMean: number | null;
+  targetMedian: number | null;
+  targetHigh: number | null;
+  targetLow: number | null;
+  analystCount: number | null;
+  recommendationKey: string | null;
+  recommendationLabel: 'Strong Buy' | 'Buy' | 'Hold' | 'Underperform' | 'Sell' | null;
+  recommendationMean: number | null;
+}
+
+export interface LiveFundamentalsSnapshot {
+  symbol: string;
+  trailingPE: number | null;
+  forwardPE: number | null;
+  priceToBook?: number | null;
+  evToEbitda?: number | null;
+  roePct: number | null;
+  roaPct: number | null;
+  roceProxyPct: number | null;
+  revenueGrowthPct: number | null;
+  earningsGrowthPct: number | null;
+  operatingMarginPct: number | null;
+  profitMarginPct?: number | null;
+  fcfMarginPct?: number | null;
+  debtToEquity: number | null;
+  nextEarningsDate: string | null;
+  daysToEarnings: number | null;
+  earningsRiskFlag: boolean;
+  analystConsensus?: AnalystConsensusSnapshot | null;
+  source: 'live_yahoo' | 'catalog_fallback';
+  fetchedAt: string;
+}
+
+export type TechnicalSignalVote = 'Buy' | 'Neutral' | 'Sell';
+export type TechnicalSummaryRating =
+  | 'Strong Buy'
+  | 'Buy'
+  | 'Neutral'
+  | 'Sell'
+  | 'Strong Sell';
+
+export interface TechnicalIndicatorReading {
+  name: string;
+  value: string;
+  signal: TechnicalSignalVote;
+}
+
+export interface TechnicalTimeframeSummary {
+  rating: TechnicalSummaryRating;
+  buyCount: number;
+  neutralCount: number;
+  sellCount: number;
+  movingAverages: {
+    rating: TechnicalSummaryRating;
+    buyCount: number;
+    neutralCount: number;
+    sellCount: number;
+    items: TechnicalIndicatorReading[];
+  };
+  oscillators: {
+    rating: TechnicalSummaryRating;
+    buyCount: number;
+    neutralCount: number;
+    sellCount: number;
+    items: TechnicalIndicatorReading[];
+  };
+}
+
+export interface PivotPointsSnapshot {
+  pivot: number;
+  r1: number;
+  r2: number;
+  r3: number;
+  s1: number;
+  s2: number;
+  s3: number;
+  basisDate: string;
+}
+
+export interface TechnicalSummary extends TechnicalTimeframeSummary {
+  weekly?: TechnicalTimeframeSummary | null;
+  pivots?: PivotPointsSnapshot | null;
+  computedAt: string;
+}
+
+export interface ValuationModelPoint {
+  name: string;
+  value: number;
+  weightPct: number;
+  basis: string;
+}
+
+export interface IntrinsicFairValue {
+  fairValue: number;
+  lowEstimate: number;
+  highEstimate: number;
+  upsidePercent: number;
+  verdict: 'Undervalued' | 'Fairly Valued' | 'Overvalued';
+  uncertainty: 'Low' | 'Medium' | 'High';
+  sectorMedianPE: number | null;
+  models: ValuationModelPoint[];
+  basisNote: string;
+}
+
+export interface ConfidencePillarDetail {
+  score: number;
+  weight: number;
+  weightedPoints: number;
+  summary: string;
+}
+
+export type ConfidenceAdjustmentCode =
+  | 'EARNINGS_IMMINENT'
+  | 'EARNINGS_UPCOMING'
+  | 'FUNDAMENTALS_FALLBACK'
+  | 'FUNDAMENTALS_PARTIAL';
+
+export interface ConfidenceAdjustment {
+  code: ConfidenceAdjustmentCode;
+  label: string;
+  delta: number;
+  reason: string;
+}
+
+export interface ConfidenceBreakdown {
+  baseScore?: number;
+  adjustments?: ConfidenceAdjustment[];
+  totalAdjustment?: number;
+  overallScore: number;
+  tier: 'Strong' | 'Moderate' | 'Caution';
+  pillars: {
+    trendStructure: ConfidencePillarDetail;
+    relativeStrength: ConfidencePillarDetail;
+    momentumQuality: ConfidencePillarDetail;
+    fundamentalHealth: ConfidencePillarDetail;
+  };
+  matchedPatterns: PatternId[];
+  primaryPattern: PatternId | null;
+  computedAt: string;
+}
+
+export interface WalkForwardStats {
+  sampleCount: number;
+  winRate1M: number | null;
+  avgReturn1M: number | null;
+  winRate3M: number | null;
+  avgReturn3M: number | null;
+  lookbackMonths: number;
+  basisNote: string;
+}
+
+export interface MonthlyCohortEntry {
+  symbol: string;
+  ticker: string;
+  companyName: string;
+  exchange: Exchange;
+  sector: string;
+  confidenceScore: number;
+  return1M: number | null;
+  return3M: number | null;
+  ltp: number;
+  nextEarningsDate: string | null;
+  daysToEarnings: number | null;
+  earningsRiskFlag: boolean;
+  breakdown?: ConfidenceBreakdown;
+}
+
+export interface MonthlyCohortGroup {
+  monthKey: string;
+  monthLabel: string;
+  isLatest: boolean;
+  entries: MonthlyCohortEntry[];
+}
+
+export interface PatternDiscoveryItem {
+  id: PatternId;
+  title: string;
+  subtitle: string;
+  ruleSummary: string;
+  liveCount: number;
+  liveSymbols: string[];
+  hasUpcomingEarningsAlert: boolean;
+  upcomingEarningsCount: number;
+  walkForward: WalkForwardStats;
+  monthlyCohorts: MonthlyCohortGroup[];
+}
+
+export interface PatternDiscoveryResponse {
+  patterns: PatternDiscoveryItem[];
+  benchmarkSymbol: string;
+  universeCount: number;
+  computedAt: string;
+}
+
+export interface LiveResearchSignal extends ResearchSignal {
+  liveQuote: MarketQuote | null;
+  confidence?: ConfidenceBreakdown;
+  primaryPattern?: PatternId | null;
+  walkForward?: WalkForwardStats | null;
+  fundamentals?: LiveFundamentalsSnapshot | null;
+}

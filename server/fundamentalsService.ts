@@ -138,7 +138,7 @@ async function fetchFreshCrumbSession(): Promise<CrumbSession | null> {
   }
 }
 
-async function getYahooCrumbSession(forceRefresh = false): Promise<CrumbSession | null> {
+export async function getYahooCrumbSession(forceRefresh = false): Promise<CrumbSession | null> {
   if (!forceRefresh && crumbSession && crumbSession.expiresAt > Date.now()) {
     return crumbSession;
   }

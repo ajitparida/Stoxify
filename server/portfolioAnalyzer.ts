@@ -1,4 +1,5 @@
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { Type, type GoogleGenAI } from '@google/genai';
+import { createGeminiClient, GEMINI_MODEL_CASCADE } from './lib/gemini.ts';
 import { getChart, getQuotes, resolveActiveMarketSymbol } from './marketService.ts';
 import {
   getLiveFundamentals,
@@ -493,13 +494,8 @@ Data:${JSON.stringify(compactTelemetry)}`;
     required: ['overallSummary', 'diversificationNote', 'actionPriority', 'ratings'],
   };
 
-  const modelCandidates: Array<{ model: string; thinkingLevel: ThinkingLevel }> = [
-    { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
-    { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
-  ];
-
   let lastError: unknown;
-  for (const candidate of modelCandidates) {
+  for (const candidate of GEMINI_MODEL_CASCADE) {
     try {
       const response = await ai.models.generateContent({
         model: candidate.model,
@@ -938,14 +934,7 @@ export async function analyzePortfolioHoldings(
       quotaExhausted: false,
     }));
   } else {
-    const ai = new GoogleGenAI({
-      apiKey: process.env.GEMINI_API_KEY,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
+    const ai = createGeminiClient();
 
     batchResults = await runWithConcurrency(batches, AI_BATCH_CONCURRENCY, (batch, idx) =>
       evaluateTelemetryBatch({
@@ -1041,15 +1030,16 @@ const symbolOutlookCache = new Map<string, { data: SymbolAiOutlook; expiresAt: n
 
 export async function analyzeSingleSymbolOutlook(
   symbolInput: string,
-  options?: { forceRefresh?: boolean }
+  options?: { forceRefresh?: boolean; skipAi?: boolean }
 ): Promise<SymbolAiOutlook> {
   const symbol = resolveActiveMarketSymbol(symbolInput);
   if (!symbol) {
     throw new Error('A valid stock or index symbol is required.');
   }
 
+  const cacheKey = options?.skipAi ? `${symbol}:quant` : `${symbol}:ai`;
   if (!options?.forceRefresh) {
-    const cached = symbolOutlookCache.get(symbol);
+    const cached = symbolOutlookCache.get(cacheKey) ?? (options?.skipAi ? symbolOutlookCache.get(`${symbol}:ai`) : undefined);
     if (cached && cached.expiresAt > Date.now()) {
       return cached.data;
     }
@@ -1154,7 +1144,7 @@ export async function analyzeSingleSymbolOutlook(
   let rawRatings: RawGeminiRating[] = [];
   let usedFallback = false;
 
-  if (!process.env.GEMINI_API_KEY) {
+  if (options?.skipAi || !process.env.GEMINI_API_KEY) {
     const fallback = evaluateBatchQuantFallback({
       batch: [telemetryItem],
       nifty,
@@ -1164,14 +1154,7 @@ export async function analyzeSingleSymbolOutlook(
     rawRatings = fallback.ratings;
     usedFallback = true;
   } else {
-    const ai = new GoogleGenAI({
-      apiKey: process.env.GEMINI_API_KEY,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
+    const ai = createGeminiClient();
 
     const compactPayload = {
       symbol: telemetryItem.symbol,
@@ -1252,13 +1235,8 @@ Data: ${JSON.stringify(compactPayload)}`;
       ],
     };
 
-    const modelCandidates: Array<{ model: string; thinkingLevel: ThinkingLevel }> = [
-      { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
-      { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
-    ];
-
     let lastError: unknown;
-    for (const candidate of modelCandidates) {
+    for (const candidate of GEMINI_MODEL_CASCADE) {
       try {
         const response = await ai.models.generateContent({
           model: candidate.model,
@@ -1334,11 +1312,15 @@ Data: ${JSON.stringify(compactPayload)}`;
     calibration,
     benchmarkNifty6M: nifty?.return6M ?? null,
     analysisSource: usedFallback ? 'fallback_engine' : 'gemini',
-    quotaNotice: usedFallback ? QUOTA_EXHAUSTED_NOTICE : undefined,
+    quotaNotice: options?.skipAi
+      ? 'Showing instant quantitative outlook. Sign in with Google for live Gemini AI commentary.'
+      : usedFallback
+      ? QUOTA_EXHAUSTED_NOTICE
+      : undefined,
     analyzedAt: new Date().toISOString(),
   };
 
-  symbolOutlookCache.set(symbol, {
+  symbolOutlookCache.set(cacheKey, {
     data: result,
     expiresAt: Date.now() + SYMBOL_OUTLOOK_TTL_MS,
   });

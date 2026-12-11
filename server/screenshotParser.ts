@@ -1,4 +1,10 @@
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { Type, type GoogleGenAI } from '@google/genai';
+import {
+  createGeminiClient,
+  GEMINI_MODEL_CASCADE,
+  hasGeminiApiKey,
+  isQuotaOrRateLimitError,
+} from './lib/gemini.ts';
 import { resolveSymbolForScreenshot } from './marketService.ts';
 import type { Exchange, ParsedScreenshotHolding, ScreenshotParseResponse } from '../src/types/market.ts';
 
@@ -23,11 +29,6 @@ export interface ScreenshotInput {
   mimeType: string;
   data: string;
   fileName?: string;
-}
-
-function isQuotaError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err ?? '');
-  return /429|RESOURCE_EXHAUSTED|quota exceeded/i.test(msg);
 }
 
 async function parseScreenshotBatch(
@@ -85,13 +86,8 @@ Rules:
     required: ['brokerDetected', 'holdings'],
   };
 
-  const candidates: Array<{ model: string; thinkingLevel: ThinkingLevel }> = [
-    { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
-    { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
-  ];
-
   let lastErr: unknown;
-  for (const cfg of candidates) {
+  for (const cfg of GEMINI_MODEL_CASCADE) {
     try {
       const response = await ai.models.generateContent({
         model: cfg.model,
@@ -106,11 +102,11 @@ Rules:
       return JSON.parse(rawJson) as GeminiParsedPayload;
     } catch (err) {
       lastErr = err;
-      if (!isQuotaError(err)) throw err;
+      if (!isQuotaOrRateLimitError(err)) throw err;
     }
   }
 
-  if (isQuotaError(lastErr)) {
+  if (isQuotaOrRateLimitError(lastErr)) {
     throw new Error(
       'Gemini AI free-tier daily quota reached for screenshot OCR. Use the "Zerodha Kite / Broker CSV" tab for instant zero-quota imports, or select a billing-enabled API key in Settings > Secrets.'
     );
@@ -121,18 +117,11 @@ Rules:
 export async function parsePortfolioScreenshots(
   images: ScreenshotInput[]
 ): Promise<ScreenshotParseResponse> {
-  if (!process.env.GEMINI_API_KEY) {
+  if (!hasGeminiApiKey()) {
     throw new Error('GEMINI_API_KEY is not configured on the server.');
   }
 
-  const ai = new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
+  const ai = createGeminiClient();
 
   // Process in parallel chunks of up to 5 screenshots so up to 15 images parse reliably without output truncation
   const batches: ScreenshotInput[][] = [];

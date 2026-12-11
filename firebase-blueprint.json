@@ -723,6 +723,82 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "CorporateAlertPrefs": {
+      "title": "Corporate Alert Preferences",
+      "description": "User-scoped Tijori-style corporate alert tracking rules, custom/muted stock symbols, and WhatsApp Cloud API delivery preferences",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "autoSyncPortfolio": { "type": "boolean" },
+        "autoSyncWatchlist": { "type": "boolean" },
+        "customSymbols": { "type": "array", "description": "Bounded list (0 to 50) of custom NSE/BSE ticker symbols" },
+        "mutedSymbols": { "type": "array", "description": "Bounded list (0 to 50) of muted NSE/BSE ticker symbols" },
+        "enabledCategories": { "type": "array", "description": "Bounded list (1 to 5) of enabled alert categories" },
+        "whatsappPhone": { "type": "string", "maxLength": 20, "pattern": "^(|[1-9][0-9]{7,14})$" },
+        "whatsappDeliveryMode": { "type": "string", "enum": ["text", "template"] },
+        "whatsappTemplateName": { "type": "string", "maxLength": 64 },
+        "autoDispatchWhatsApp": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "userId",
+        "autoSyncPortfolio",
+        "autoSyncWatchlist",
+        "customSymbols",
+        "mutedSymbols",
+        "enabledCategories",
+        "whatsappPhone",
+        "whatsappDeliveryMode",
+        "whatsappTemplateName",
+        "autoDispatchWhatsApp",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedCorporateAlert": {
+      "title": "Saved Corporate Alert",
+      "description": "Bookmarked or WhatsApp-dispatched Indian exchange earnings or corporate action alert",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "symbol": { "type": "string", "maxLength": 32, "pattern": "^[A-Z0-9^._&\\-]+$" },
+        "ticker": { "type": "string", "maxLength": 24 },
+        "companyName": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "enum": ["EARNINGS", "DIVIDEND", "SPLIT", "BONUS", "BUYBACK"] },
+        "impact": { "type": "string", "enum": ["POSITIVE", "NEUTRAL", "NEGATIVE"] },
+        "headline": { "type": "string", "maxLength": 200 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "keyMetricText": { "type": "string", "maxLength": 160 },
+        "publishedAt": { "type": "string", "maxLength": 40 },
+        "filingUrl": { "type": "string", "maxLength": 300 },
+        "whatsappStatus": { "type": "string", "enum": ["NONE", "SENT", "DELIVERED", "READ", "FAILED"] },
+        "whatsappMessageId": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "userId",
+        "symbol",
+        "ticker",
+        "companyName",
+        "category",
+        "impact",
+        "headline",
+        "summary",
+        "keyMetricText",
+        "publishedAt",
+        "filingUrl",
+        "whatsappStatus",
+        "whatsappMessageId",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -761,6 +837,14 @@
     "/users/{userId}/obJournal/{entryId}": {
       "schema": { "$ref": "#/entities/OrderBlockJournalEntry" },
       "description": "User-scoped SMC trade journal entries and setup performance tracking"
+    },
+    "/users/{userId}/alertPrefs/{prefId}": {
+      "schema": { "$ref": "#/entities/CorporateAlertPrefs" },
+      "description": "User-scoped corporate alerts tracking configuration and private WhatsApp recipient settings"
+    },
+    "/users/{userId}/savedAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/SavedCorporateAlert" },
+      "description": "User-scoped saved and WhatsApp-dispatched corporate earnings and action alerts"
     }
   }
 }

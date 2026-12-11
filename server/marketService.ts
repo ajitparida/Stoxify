@@ -4,6 +4,13 @@ import {
   RESEARCH_SIGNAL_TEMPLATES,
   type CatalogStock,
 } from './indianMarketCatalog.ts';
+import {
+  computeEMA as computeEMASeries,
+  computeRSI14,
+  computeSMA as computeSMASeries,
+  computeSMALatest as computeSMA,
+} from './lib/indicators.ts';
+import { YAHOO_HEADERS, YAHOO_HOSTS } from './lib/yahoo.ts';
 import type {
   CandlePoint,
   ChartRange,
@@ -26,12 +33,6 @@ const SEARCH_TTL_MS = 300_000;
 const quoteCache = new Map<string, CacheEntry<MarketQuote>>();
 const chartCache = new Map<string, CacheEntry<ChartResponse>>();
 const searchCache = new Map<string, CacheEntry<SearchResultItem[]>>();
-
-const YAHOO_HEADERS = {
-  'User-Agent':
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-  Accept: 'application/json',
-};
 
 const CATALOG_BY_SYMBOL = new Map<string, CatalogStock>();
 for (const item of [...INDIAN_INDICES, ...INDIAN_STOCK_UNIVERSE]) {
@@ -107,79 +108,6 @@ export function findCatalogEntry(symbol: string): CatalogStock | undefined {
   );
 }
 
-function computeSMA(values: number[], period: number): number | null {
-  if (values.length < period) return null;
-  let sum = 0;
-  for (let i = values.length - period; i < values.length; i++) {
-    sum += values[i];
-  }
-  return Number((sum / period).toFixed(2));
-}
-
-function computeSMASeries(values: number[], period: number): (number | null)[] {
-  const result: (number | null)[] = [];
-  let rolling = 0;
-  for (let i = 0; i < values.length; i++) {
-    rolling += values[i];
-    if (i >= period) {
-      rolling -= values[i - period];
-    }
-    if (i >= period - 1) {
-      result.push(Number((rolling / period).toFixed(2)));
-    } else {
-      result.push(null);
-    }
-  }
-  return result;
-}
-
-function computeEMASeries(values: number[], period: number): (number | null)[] {
-  const result: (number | null)[] = [];
-  const k = 2 / (period + 1);
-  let ema: number | null = null;
-  for (let i = 0; i < values.length; i++) {
-    if (i < period - 1) {
-      result.push(null);
-    } else if (i === period - 1) {
-      const initSum = values.slice(0, period).reduce((acc, v) => acc + v, 0);
-      ema = initSum / period;
-      result.push(Number(ema.toFixed(2)));
-    } else if (ema !== null) {
-      ema = values[i] * k + ema * (1 - k);
-      result.push(Number(ema.toFixed(2)));
-    }
-  }
-  return result;
-}
-
-function computeRSI14(closes: number[]): number | null {
-  const period = 14;
-  if (closes.length <= period) return null;
-
-  let gains = 0;
-  let losses = 0;
-  for (let i = 1; i <= period; i++) {
-    const diff = closes[i] - closes[i - 1];
-    if (diff >= 0) gains += diff;
-    else losses -= diff;
-  }
-
-  let avgGain = gains / period;
-  let avgLoss = losses / period;
-
-  for (let i = period + 1; i < closes.length; i++) {
-    const diff = closes[i] - closes[i - 1];
-    const gain = diff > 0 ? diff : 0;
-    const loss = diff < 0 ? -diff : 0;
-    avgGain = (avgGain * (period - 1) + gain) / period;
-    avgLoss = (avgLoss * (period - 1) + loss) / period;
-  }
-
-  if (avgLoss === 0) return 100;
-  const rs = avgGain / avgLoss;
-  return Number((100 - 100 / (1 + rs)).toFixed(1));
-}
-
 function pctReturn(closes: number[], lookbackBars: number): number | null {
   if (closes.length <= lookbackBars) return null;
   const latest = closes[closes.length - 1];
@@ -228,8 +156,6 @@ interface YahooChartPayload {
     }>;
   };
 }
-
-const YAHOO_HOSTS = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'];
 
 async function fetchYahooChartRaw(
   symbol: string,

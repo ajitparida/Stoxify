@@ -26,6 +26,7 @@ import {
   Sparkles,
   Star,
 } from 'lucide-react';
+import { apiFetch, readApiError } from '../utils/apiClient';
 import type {
   ChartRange,
   ChartResponse,
@@ -175,13 +176,12 @@ export function MarketChartTerminal({
     setOutlookError(null);
     try {
       const query = forceRefresh ? '?refresh=1' : '';
-      const res = await fetch(
+      const res = await apiFetch(
         `/api/market/ai-outlook/${encodeURIComponent(sym)}${query}`,
         { signal }
       );
       if (!res.ok) {
-        const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(errPayload.error || `Unable to generate AI Outlook for ${sym}`);
+        throw new Error(await readApiError(res, `Unable to generate AI Outlook for ${sym}`));
       }
       const data = (await res.json()) as SymbolAiOutlook;
       if (reqId !== outlookRequestIdRef.current) return;

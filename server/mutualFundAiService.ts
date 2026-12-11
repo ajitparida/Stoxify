@@ -1,4 +1,5 @@
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { ThinkingLevel, Type, type GoogleGenAI } from '@google/genai';
+import { createGeminiClient, isQuotaOrRateLimitError as isQuotaError } from './lib/gemini.ts';
 import { fetchMfSchemeSeries, searchMutualFunds } from './mutualFundService.ts';
 import type {
   AnalyzedMutualFund,
@@ -48,26 +49,6 @@ const DIRECT_DEFAULT_BROKERS =
 
 const REGULAR_DEFAULT_BROKERS =
   /\b(nj\s*wealth|prudent|fundsindia|icici\s*direct|hdfc\s*sec|kotak\s*sec|sharekhan|motilal\s*oswal\s*wealth|distributor|arn-)\b/i;
-
-function createGeminiClient(): GoogleGenAI {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY is not configured on the server.');
-  }
-  return new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-}
-
-function isQuotaError(err: unknown): boolean {
-  const msg =
-    err instanceof Error ? err.message : typeof err === 'string' ? err : JSON.stringify(err || '');
-  return /429|RESOURCE_EXHAUSTED|quota|rate[-_\s]?limit|retryDelay/i.test(msg);
-}
 
 const MF_IMPORT_PROMPT_RULES = `Rules:
 1. Capture the complete scheme name as rawSchemeName (preserve "Direct", "Regular", "Growth", or "IDCW" if visible).
@@ -150,7 +131,7 @@ ${MF_IMPORT_PROMPT_RULES}`,
 
   const modelCandidates: Array<{ model: string; thinkingLevel: ThinkingLevel }> = [
     { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
-    { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
+    { model: 'gemini-3.5-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
   ];
 
   let lastErr: unknown = null;
@@ -901,7 +882,7 @@ export async function generateMfSwitchAdvice(params: {
 
   const modelCandidates: Array<{ model: string; thinkingLevel: ThinkingLevel }> = [
     { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
-    { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
+    { model: 'gemini-3.5-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
   ];
 
   let usedFallbackEngine = false;

@@ -1,3 +1,4 @@
+import { YAHOO_HEADERS, YAHOO_HOSTS } from './lib/yahoo.ts';
 import type {
   ComputedMfSipBasket,
   MfBasketGrowthPoint,
@@ -234,13 +235,6 @@ const BASKET_TEMPLATES: BasketTemplateDef[] = [
     },
   },
 ];
-
-const YAHOO_HOSTS = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'];
-const YAHOO_HEADERS = {
-  'User-Agent':
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-  Accept: 'application/json',
-};
 
 let benchmarkDailyCache: {
   expiresAt: number;

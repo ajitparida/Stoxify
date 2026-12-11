@@ -1,4 +1,5 @@
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { Type } from '@google/genai';
+import { createGeminiClient, GEMINI_MODEL_CASCADE } from './lib/gemini.ts';
 import { getChart, getQuotes, getScreenerUniverse } from './marketService.ts';
 import type { HoldingAnalysisInput } from './portfolioAnalyzer.ts';
 import type {
@@ -347,12 +348,7 @@ export async function generateCapitalRotation(
   // Optional Gemini narrative polish for paired rotations
   if (pairs.length > 0 && process.env.GEMINI_API_KEY) {
     try {
-      const ai = new GoogleGenAI({
-        apiKey: process.env.GEMINI_API_KEY,
-        httpOptions: {
-          headers: { 'User-Agent': 'aistudio-build' },
-        },
-      });
+      const ai = createGeminiClient();
 
       const compactPairs = pairs.slice(0, 12).map((p) => ({
         src: p.sourceSymbol,
@@ -403,19 +399,13 @@ Pairs: ${JSON.stringify(compactPairs)}`;
         required: ['items'],
       };
 
-      const modelCandidates: Array<{ model: string; thinkingLevel: ThinkingLevel }> = [
-        { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
-        { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
-      ];
-
       let lastErr: unknown;
-      for (const candidate of modelCandidates) {
+      for (const candidate of GEMINI_MODEL_CASCADE) {
         try {
           const response = await ai.models.generateContent({
             model: candidate.model,
             contents: prompt,
             config: {
-              temperature: 0.1,
               thinkingConfig: { thinkingLevel: candidate.thinkingLevel },
               systemInstruction:
                 'You are an institutional Indian equity portfolio strategist. Ground every sentence strictly in the provided telemetry numbers.',

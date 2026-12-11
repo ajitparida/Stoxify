@@ -28,6 +28,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { apiFetch, readApiError } from '../utils/apiClient';
 import type {
   AlgoBacktestResult,
   AlgoComparator,
@@ -285,14 +286,13 @@ export function AlgoTradingView({
     setCompileError(null);
     setCompileNotice(null);
     try {
-      const res = await fetch('/api/algo/compile', {
+      const res = await apiFetch('/api/algo/compile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: draft.prompt }),
       });
       if (!res.ok) {
-        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(errBody.error || 'Failed to compile strategy rules.');
+        throw new Error(await readApiError(res, 'Failed to compile strategy rules.'));
       }
       const json = (await res.json()) as AlgoCompileResponse;
       setDraft(json.strategy);

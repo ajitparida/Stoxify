@@ -1,5 +1,11 @@
-import express, { type Express } from 'express';
-import dotenv from 'dotenv';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import {
+  createRateLimiter,
+  optionalFirebaseAuth,
+  requireFirebaseAuth,
+  setPublicEdgeCache,
+  type AuthenticatedRequest,
+} from './lib/apiSecurity.ts';
 import {
   getChart,
   getQuotes,
@@ -43,6 +49,18 @@ import {
   runDeterministicValidationSuite,
 } from './historicalBacktestService.ts';
 import { getOrderBlockChart, scanOrderBlocks } from './orderBlockService.ts';
+import {
+  analyzeUploadedFilingPdf,
+  getCorporateAlertsFeed,
+  summarizeCorporateAlertWithAi,
+} from './corporateAlertsService.ts';
+import {
+  dispatchWhatsAppAlert,
+  getWhatsAppConfigStatus,
+  processIncomingWhatsAppWebhook,
+  verifyMetaWebhookSignature,
+  verifyWhatsAppWebhookChallenge,
+} from './whatsappCloudService.ts';
 import type {
   AlgoOrderRecord,
   AlgoStrategyDraft,
@@ -50,13 +68,25 @@ import type {
   AnalyzedMutualFund,
   BacktestRunRequest,
   ChartRange,
+  CorporateAlertCategory,
+  CorporateAlertItem,
   MfBasketSimulateRequest,
   MutualFundHoldingRecord,
   MutualFundSummaryMetrics,
   ObTimeframe,
 } from '../src/types/market.ts';
 
-dotenv.config();
+interface RawBodyRequest extends AuthenticatedRequest {
+  rawBody?: Buffer;
+}
+
+const VALID_ALERT_CATEGORIES = new Set<CorporateAlertCategory>([
+  'EARNINGS',
+  'DIVIDEND',
+  'SPLIT',
+  'BONUS',
+  'BUYBACK',
+]);
 
 const VALID_RANGES = new Set<ChartRange>(['1d', '5d', '1mo', '6mo', '1y', '3y', '5y', 'max']);
 const VALID_OB_TIMEFRAMES = new Set<ObTimeframe>(['5m', '15m', '1h', '1d']);
@@ -71,9 +101,57 @@ function formatRouteError(err: unknown, fallback: string): string {
 
 export function createApiApp(): Express {
   const app = express();
-  app.use(express.json({ limit: '64mb' }));
+  app.set('trust proxy', 1);
+
+  const generalApiLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 120,
+    keyPrefix: 'api',
+  });
+  const aiRouteLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 20,
+    keyPrefix: 'ai',
+    keyByUser: true,
+  });
+  const whatsappDispatchLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 15,
+    keyPrefix: 'wa',
+    keyByUser: true,
+  });
+
+  app.use(
+    express.json({
+      limit: '4.5mb',
+      verify: (req, _res, buf) => {
+        (req as RawBodyRequest).rawBody = buf;
+      },
+    })
+  );
+
+  // Return structured JSON on oversized uploads (413) or malformed JSON (400)
+  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    const e = err as { type?: string; status?: number; statusCode?: number };
+    if (e?.type === 'entity.too.large' || e?.status === 413 || e?.statusCode === 413) {
+      res.status(413).json({
+        error:
+          'Upload payload exceeds the 4.5 MB server limit. Try uploading fewer screenshots at a time (images are auto-compressed) or use Zerodha Kite / Coin CSV upload.',
+        code: 'PAYLOAD_TOO_LARGE',
+      });
+      return;
+    }
+    if (e?.type === 'entity.parse.failed' || e?.status === 400) {
+      res.status(400).json({ error: 'Invalid JSON request body.' });
+      return;
+    }
+    next(err);
+  });
+
+  app.use('/api', generalApiLimiter);
 
   app.get('/api/health', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
   });
 
@@ -93,6 +171,11 @@ export function createApiApp(): Express {
       }
 
       const quotes = await getQuotes(symbols, forceRefresh);
+      if (!forceRefresh) {
+        setPublicEdgeCache(res, 20, 40);
+      } else {
+        res.setHeader('Cache-Control', 'no-store');
+      }
       res.json({ quotes, fetchedAt: new Date().toISOString() });
     } catch (error) {
       console.error('Quotes endpoint error:', error);
@@ -111,6 +194,7 @@ export function createApiApp(): Express {
         res.status(404).json({ error: `No chart data found for ${symbol}` });
         return;
       }
+      setPublicEdgeCache(res, range === '1d' ? 60 : 180, 300);
       res.json(data);
     } catch (error) {
       console.error('Chart endpoint error:', error);
@@ -122,6 +206,7 @@ export function createApiApp(): Express {
     try {
       const q = String(req.query.q ?? '');
       const results = await searchIndianStocks(q);
+      setPublicEdgeCache(res, 300, 600);
       res.json({ results });
     } catch (error) {
       console.error('Search endpoint error:', error);
@@ -132,6 +217,7 @@ export function createApiApp(): Express {
   app.get('/api/market/screener', async (_req, res) => {
     try {
       const stocks = await getEnrichedScreenerUniverse();
+      setPublicEdgeCache(res, 600, 600);
       res.json({ stocks, fetchedAt: new Date().toISOString() });
     } catch (error) {
       console.error('Screener endpoint error:', error);
@@ -143,6 +229,11 @@ export function createApiApp(): Express {
     try {
       const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
       const data = await getPatternDiscoveryHub(forceRefresh);
+      if (!forceRefresh) {
+        setPublicEdgeCache(res, 600, 1200);
+      } else {
+        res.setHeader('Cache-Control', 'no-store');
+      }
       res.json(data);
     } catch (error) {
       console.error('Patterns discovery endpoint error:', error);
@@ -153,6 +244,7 @@ export function createApiApp(): Express {
   app.get('/api/market/signals', async (_req, res) => {
     try {
       const signals = await getEnrichedResearchSignals();
+      setPublicEdgeCache(res, 600, 600);
       res.json({ signals, fetchedAt: new Date().toISOString() });
     } catch (error) {
       console.error('Signals endpoint error:', error);
@@ -160,7 +252,7 @@ export function createApiApp(): Express {
     }
   });
 
-  app.get('/api/market/ai-outlook/:symbol', async (req, res) => {
+  app.get('/api/market/ai-outlook/:symbol', optionalFirebaseAuth, async (req: AuthenticatedRequest, res) => {
     try {
       const symbol = decodeURIComponent(req.params.symbol || '').trim();
       if (!symbol) {
@@ -169,7 +261,12 @@ export function createApiApp(): Express {
       }
 
       const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
-      const outlook = await analyzeSingleSymbolOutlook(symbol, { forceRefresh });
+      const isSignedIn = Boolean(req.firebaseUser);
+      const outlook = await analyzeSingleSymbolOutlook(symbol, {
+        forceRefresh: isSignedIn && forceRefresh,
+        skipAi: !isSignedIn,
+      });
+      res.setHeader('Cache-Control', isSignedIn ? 'private, no-store' : 'public, max-age=0, s-maxage=300, stale-while-revalidate=600');
       res.json(outlook);
     } catch (error) {
       console.error('Symbol AI outlook endpoint error:', error);
@@ -185,6 +282,7 @@ export function createApiApp(): Express {
   app.get('/api/strategies', async (_req, res) => {
     try {
       const data = await getAiStrategyBaskets();
+      setPublicEdgeCache(res, 600, 1200);
       res.json(data);
     } catch (error) {
       console.error('AI strategies endpoint error:', error);
@@ -194,7 +292,7 @@ export function createApiApp(): Express {
     }
   });
 
-  app.post('/api/algo/compile', async (req, res) => {
+  app.post('/api/algo/compile', requireFirebaseAuth, aiRouteLimiter, async (req, res) => {
     try {
       const body = req.body as { prompt?: string };
       const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
@@ -264,7 +362,7 @@ export function createApiApp(): Express {
     }
   });
 
-  app.post('/api/portfolio/parse-screenshot', async (req, res) => {
+  app.post('/api/portfolio/parse-screenshot', requireFirebaseAuth, aiRouteLimiter, async (req, res) => {
     try {
       const body = req.body as { images?: ScreenshotInput[] };
       const images = Array.isArray(body?.images) ? body.images : [];
@@ -310,7 +408,7 @@ export function createApiApp(): Express {
     }
   });
 
-  app.post('/api/portfolio/analyze', async (req, res) => {
+  app.post('/api/portfolio/analyze', requireFirebaseAuth, aiRouteLimiter, async (req, res) => {
     try {
       const body = req.body as {
         holdings?: HoldingAnalysisInput[];
@@ -337,7 +435,7 @@ export function createApiApp(): Express {
     }
   });
 
-  app.post('/api/portfolio/rotation', async (req, res) => {
+  app.post('/api/portfolio/rotation', requireFirebaseAuth, aiRouteLimiter, async (req, res) => {
     try {
       const body = req.body as { holdings?: HoldingAnalysisInput[] };
       const holdings = Array.isArray(body?.holdings) ? body.holdings.slice(0, 250) : [];
@@ -362,6 +460,7 @@ export function createApiApp(): Express {
     try {
       const q = String(req.query.q ?? '');
       const results = await searchMutualFunds(q);
+      setPublicEdgeCache(res, 300, 600);
       res.json({ results });
     } catch (error) {
       console.error('MF search endpoint error:', error);
@@ -394,7 +493,7 @@ export function createApiApp(): Express {
     }
   });
 
-  app.post('/api/mf/parse-import', async (req, res) => {
+  app.post('/api/mf/parse-import', requireFirebaseAuth, aiRouteLimiter, async (req, res) => {
     try {
       const body = req.body as { files?: MfImportFileInput[]; rawText?: string };
       const files = Array.isArray(body?.files) ? body.files.slice(0, 15) : [];
@@ -439,7 +538,7 @@ export function createApiApp(): Express {
     }
   });
 
-  app.post('/api/mf/ai-switch-advice', async (req, res) => {
+  app.post('/api/mf/ai-switch-advice', requireFirebaseAuth, aiRouteLimiter, async (req, res) => {
     try {
       const body = req.body as {
         funds?: AnalyzedMutualFund[];
@@ -468,6 +567,11 @@ export function createApiApp(): Express {
     try {
       const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
       const data = await getDynamicMfSipBaskets(forceRefresh);
+      if (!forceRefresh) {
+        setPublicEdgeCache(res, 600, 1200);
+      } else {
+        res.setHeader('Cache-Control', 'no-store');
+      }
       res.json(data);
     } catch (error) {
       console.error('MF dynamic baskets endpoint error:', error);
@@ -541,6 +645,7 @@ export function createApiApp(): Express {
         res.status(503).json({ error: 'Unable to compute flagship 10-year baseline backtest.' });
         return;
       }
+      setPublicEdgeCache(res, 86400, 86400);
       res.json(result);
     } catch (error) {
       console.error('10Y baseline endpoint error:', error);
@@ -563,6 +668,7 @@ export function createApiApp(): Express {
         rawConfidence: Number.isFinite(rawConf) ? rawConf : 65,
         waitMs: 12_000,
       });
+      setPublicEdgeCache(res, 3600, 3600);
       res.json({ calibration });
     } catch (error) {
       console.error('Calibration lookup error:', error);
@@ -572,6 +678,7 @@ export function createApiApp(): Express {
 
   app.get('/api/backtest/self-test', (_req, res) => {
     const report = runDeterministicValidationSuite();
+    setPublicEdgeCache(res, 3600, 3600);
     res.json(report);
   });
 
@@ -621,6 +728,11 @@ export function createApiApp(): Express {
         res.status(404).json({ error: `Unable to load Order Block chart data for ${symbol}.` });
         return;
       }
+      if (!forceRefresh) {
+        setPublicEdgeCache(res, timeframe === '1d' ? 300 : 120, 300);
+      } else {
+        res.setHeader('Cache-Control', 'no-store');
+      }
       res.json(chart);
     } catch (error) {
       console.error('Order block chart endpoint error:', error);
@@ -628,6 +740,160 @@ export function createApiApp(): Express {
         error: formatRouteError(error, 'Failed to load Order Block SMC chart.'),
       });
     }
+  });
+
+  // ── Corporate Alerts (Tijori-Style Filings, Earnings & Corporate Actions) ──
+  app.post('/api/alerts/feed', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        portfolioSymbols?: string[];
+        watchlistSymbols?: string[];
+        customSymbols?: string[];
+        mutedSymbols?: string[];
+        categories?: CorporateAlertCategory[];
+        forceRefresh?: boolean;
+      };
+      const cleanList = (arr: unknown, max: number) =>
+        Array.isArray(arr)
+          ? arr.filter((s): s is string => typeof s === 'string').slice(0, max)
+          : [];
+      const categories = Array.isArray(body.categories)
+        ? body.categories.filter(
+            (c): c is CorporateAlertCategory =>
+              typeof c === 'string' && VALID_ALERT_CATEGORIES.has(c as CorporateAlertCategory)
+          )
+        : undefined;
+
+      const feed = await getCorporateAlertsFeed({
+        portfolioSymbols: cleanList(body.portfolioSymbols, 80),
+        watchlistSymbols: cleanList(body.watchlistSymbols, 60),
+        customSymbols: cleanList(body.customSymbols, 50),
+        mutedSymbols: cleanList(body.mutedSymbols, 50),
+        categories,
+        forceRefresh: Boolean(body.forceRefresh),
+      });
+      res.json(feed);
+    } catch (error) {
+      console.error('Corporate alerts feed error:', error);
+      res.status(500).json({
+        error: formatRouteError(error, 'Failed to fetch live corporate alerts.'),
+      });
+    }
+  });
+
+  app.post('/api/alerts/summarize', requireFirebaseAuth, aiRouteLimiter, async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as { alert?: CorporateAlertItem };
+      if (!body.alert || typeof body.alert.id !== 'string' || typeof body.alert.ticker !== 'string') {
+        res.status(400).json({ error: 'A valid corporate alert payload is required.' });
+        return;
+      }
+      const result = await summarizeCorporateAlertWithAi(body.alert);
+      res.json(result);
+    } catch (error) {
+      console.error('Corporate alert summarize error:', error);
+      res.status(500).json({
+        error: formatRouteError(error, 'Unable to summarize corporate filing.'),
+      });
+    }
+  });
+
+  app.post('/api/alerts/analyze-pdf', requireFirebaseAuth, aiRouteLimiter, async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        fileName?: string;
+        base64Data?: string;
+        mimeType?: string;
+        hintSymbol?: string;
+      };
+      if (!body.base64Data || typeof body.base64Data !== 'string') {
+        res.status(400).json({ error: 'Please upload a valid exchange filing PDF or text file.' });
+        return;
+      }
+      const result = await analyzeUploadedFilingPdf({
+        fileName: typeof body.fileName === 'string' ? body.fileName.slice(0, 140) : 'exchange-filing.pdf',
+        base64Data: body.base64Data,
+        mimeType: typeof body.mimeType === 'string' ? body.mimeType : 'application/pdf',
+        hintSymbol: typeof body.hintSymbol === 'string' ? body.hintSymbol.slice(0, 32) : undefined,
+      });
+      res.json(result);
+    } catch (error) {
+      console.error('Filing PDF analyze error:', error);
+      res.status(400).json({
+        error: formatRouteError(error, 'Unable to parse uploaded filing PDF.'),
+      });
+    }
+  });
+
+  // ── WhatsApp Cloud API Status, Dispatch & Verified Meta Webhooks ──
+  app.get('/api/alerts/whatsapp/status', (req, res) => {
+    const envBase = (process.env.APP_URL || '').trim();
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+    const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'localhost:3000').split(',')[0].trim();
+    const baseUrl =
+      envBase && envBase !== 'MY_APP_URL' && /^https?:\/\//i.test(envBase)
+        ? envBase
+        : `${proto}://${host}`;
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getWhatsAppConfigStatus(baseUrl));
+  });
+
+  app.post('/api/alerts/whatsapp/send', requireFirebaseAuth, whatsappDispatchLimiter, async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        phone?: string;
+        alert?: CorporateAlertItem | null;
+        isTest?: boolean;
+        deliveryMode?: 'text' | 'template';
+        templateName?: string;
+        useBeginnerCopy?: boolean;
+      };
+      const result = await dispatchWhatsAppAlert({
+        phone: typeof body.phone === 'string' ? body.phone : '',
+        alert: body.alert ?? null,
+        isTest: Boolean(body.isTest),
+        deliveryMode: body.deliveryMode === 'template' ? 'template' : 'text',
+        templateName: typeof body.templateName === 'string' ? body.templateName : 'hello_world',
+        useBeginnerCopy: Boolean(body.useBeginnerCopy),
+      });
+      res.status(result.ok ? 200 : 400).json(result);
+    } catch (error) {
+      console.error('WhatsApp dispatch error:', error);
+      res.status(500).json({
+        ok: false,
+        messageId: null,
+        status: 'FAILED',
+        formattedPreview: '',
+        error: 'Failed to dispatch WhatsApp Cloud API alert.',
+      });
+    }
+  });
+
+  app.get('/api/webhooks/whatsapp', (req, res) => {
+    const mode = String(req.query['hub.mode'] ?? '');
+    const token = String(req.query['hub.verify_token'] ?? '');
+    const challenge = String(req.query['hub.challenge'] ?? '');
+    const check = verifyWhatsAppWebhookChallenge({ mode, token, challenge });
+    if (!check.valid) {
+      res.status(check.statusCode).send(check.error || 'Forbidden');
+      return;
+    }
+    res.status(200).type('text/plain').send(check.challenge);
+  });
+
+  app.post('/api/webhooks/whatsapp', (req, res) => {
+    const rawReq = req as RawBodyRequest;
+    const signature =
+      typeof req.headers['x-hub-signature-256'] === 'string'
+        ? req.headers['x-hub-signature-256']
+        : undefined;
+    const check = verifyMetaWebhookSignature(rawReq.rawBody, signature);
+    if (!check.valid) {
+      res.status(check.statusCode).json({ error: check.error || 'Invalid webhook signature.' });
+      return;
+    }
+    const processed = processIncomingWhatsAppWebhook(req.body);
+    res.status(200).json({ received: true, processed });
   });
 
   app.use('/api', (_req, res) => {
