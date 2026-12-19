@@ -69,7 +69,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'userId', 'symbol', 'companyName', 'exchange',
-          'sector', 'targetAlertPrice', 'createdAt', 'updatedAt'
+          'sector', 'targetAlertPrice', 'alertDirection', 'alertTriggeredAt',
+          'alertAcknowledged', 'sortOrder', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && isValidId(data.userId)
@@ -79,6 +80,10 @@ service cloud.firestore {
         && data.exchange in ['NSE', 'BSE']
         && data.sector is string && data.sector.size() >= 1 && data.sector.size() <= 64
         && (!('targetAlertPrice' in data) || (data.targetAlertPrice is number && data.targetAlertPrice >= 0 && data.targetAlertPrice <= 10000000))
+        && (!('alertDirection' in data) || data.alertDirection in ['ABOVE', 'BELOW'])
+        && (!('alertTriggeredAt' in data) || (data.alertTriggeredAt is string && data.alertTriggeredAt.size() <= 40))
+        && (!('alertAcknowledged' in data) || data.alertAcknowledged is bool)
+        && (!('sortOrder' in data) || (data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -452,7 +457,10 @@ service cloud.firestore {
         && isValidId(userId)
         && isValidId(itemId)
         && isValidWatchlistItem(incoming())
-        && incoming().diff(existing()).affectedKeys().hasOnly(['targetAlertPrice', 'sector', 'updatedAt'])
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'targetAlertPrice', 'alertDirection', 'alertTriggeredAt',
+          'alertAcknowledged', 'sortOrder', 'sector', 'updatedAt'
+        ])
         && incoming().id == existing().id
         && incoming().userId == existing().userId
         && incoming().symbol == existing().symbol

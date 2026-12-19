@@ -110,6 +110,20 @@
         "targetAlertPrice": {
           "type": "number"
         },
+        "alertDirection": {
+          "type": "string",
+          "enum": ["ABOVE", "BELOW"]
+        },
+        "alertTriggeredAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "alertAcknowledged": {
+          "type": "boolean"
+        },
+        "sortOrder": {
+          "type": "number"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"

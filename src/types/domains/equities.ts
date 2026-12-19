@@ -102,6 +102,8 @@ export interface HoldingRecord {
   updatedAt?: unknown;
 }
 
+export type WatchlistAlertDirection = 'ABOVE' | 'BELOW';
+
 export interface WatchlistRecord {
   id: string;
   userId: string;
@@ -110,8 +112,28 @@ export interface WatchlistRecord {
   exchange: Exchange;
   sector: string;
   targetAlertPrice?: number;
+  alertDirection?: WatchlistAlertDirection;
+  alertTriggeredAt?: string;
+  alertAcknowledged?: boolean;
+  sortOrder?: number;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export interface PriceAlertNotification {
+  id: string;
+  watchlistItemId?: string;
+  source: 'watchlist' | 'order_block';
+  symbol: string;
+  ticker: string;
+  companyName: string;
+  direction: WatchlistAlertDirection;
+  targetPrice: number;
+  livePrice: number | null;
+  status: 'TRIGGERED' | 'ARMED';
+  acknowledged: boolean;
+  triggeredAt?: string;
+  distancePct: number | null;
 }
 
 export interface EnrichedHolding extends HoldingRecord {

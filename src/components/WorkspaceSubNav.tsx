@@ -23,9 +23,9 @@ export function WorkspaceSubNav<T extends string>({
   const activeItem = items.find((item) => item.key === activeKey) ?? items[0];
 
   return (
-    <div className="mb-5 bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+    <div className="mb-4 sm:mb-5 bg-white border border-slate-200 rounded-xl px-3 py-2.5 sm:px-4 sm:py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3">
       <div
-        className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit overflow-x-auto max-w-full"
+        className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-full lg:w-fit overflow-x-auto max-w-full"
         role="tablist"
       >
         {items.map((item) => {
